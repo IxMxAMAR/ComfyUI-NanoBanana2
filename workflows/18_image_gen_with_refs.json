@@ -157,7 +157,7 @@
       ],
       "size": [
         320,
-        616
+        596
       ],
       "flags": {},
       "order": 5,
@@ -198,11 +198,6 @@
           "name": "ref_image_4",
           "type": "IMAGE",
           "link": null
-        },
-        {
-          "name": "network",
-          "type": "NB_NETWORK",
-          "link": null
         }
       ],
       "outputs": [
@@ -221,7 +216,7 @@
       },
       "widgets_values": [
         "",
-        "gemini-3.1-flash-image",
+        "gemini-nano-banana-2.1",
         "",
         "Combine the styles of these two reference images into a portrait of a young artist in a studio",
         "3:4",
@@ -326,7 +321,7 @@
         435,
         -9,
         370,
-        710
+        690
       ],
       "color": "#3F789E",
       "font_size": 24,

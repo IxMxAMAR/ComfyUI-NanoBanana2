@@ -59,11 +59,6 @@
           "widget": {
             "name": "api_key"
           }
-        },
-        {
-          "name": "network",
-          "type": "NB_NETWORK",
-          "link": null
         }
       ],
       "outputs": [
@@ -123,11 +118,6 @@
           "widget": {
             "name": "file_uri"
           }
-        },
-        {
-          "name": "network",
-          "type": "NB_NETWORK",
-          "link": null
         }
       ],
       "outputs": [
@@ -186,11 +176,6 @@
           "widget": {
             "name": "text"
           }
-        },
-        {
-          "name": "network",
-          "type": "NB_NETWORK",
-          "link": null
         }
       ],
       "outputs": [
@@ -209,7 +194,7 @@
       },
       "widgets_values": [
         "",
-        "gemini-2.5-flash-preview-tts",
+        "gemini-3.8-flash-tts",
         "",
         "Kore",
         "",

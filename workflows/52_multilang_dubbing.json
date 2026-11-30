@@ -83,7 +83,7 @@
       ],
       "size": [
         320,
-        380
+        360
       ],
       "flags": {},
       "order": 3,
@@ -101,11 +101,6 @@
           "name": "audio",
           "type": "AUDIO",
           "link": 8
-        },
-        {
-          "name": "network",
-          "type": "NB_NETWORK",
-          "link": null
         }
       ],
       "outputs": [
@@ -166,11 +161,6 @@
           "widget": {
             "name": "prompt"
           }
-        },
-        {
-          "name": "network",
-          "type": "NB_NETWORK",
-          "link": null
         }
       ],
       "outputs": [
@@ -234,11 +224,6 @@
           "widget": {
             "name": "prompt"
           }
-        },
-        {
-          "name": "network",
-          "type": "NB_NETWORK",
-          "link": null
         }
       ],
       "outputs": [
@@ -302,11 +287,6 @@
           "widget": {
             "name": "prompt"
           }
-        },
-        {
-          "name": "network",
-          "type": "NB_NETWORK",
-          "link": null
         }
       ],
       "outputs": [
@@ -370,11 +350,6 @@
           "widget": {
             "name": "text"
           }
-        },
-        {
-          "name": "network",
-          "type": "NB_NETWORK",
-          "link": null
         }
       ],
       "outputs": [
@@ -393,7 +368,7 @@
       },
       "widgets_values": [
         "",
-        "gemini-2.5-flash-preview-tts",
+        "gemini-3.8-flash-tts",
         "",
         "Aoede",
         "",
@@ -459,11 +434,6 @@
           "widget": {
             "name": "text"
           }
-        },
-        {
-          "name": "network",
-          "type": "NB_NETWORK",
-          "link": null
         }
       ],
       "outputs": [
@@ -482,7 +452,7 @@
       },
       "widgets_values": [
         "",
-        "gemini-2.5-flash-preview-tts",
+        "gemini-3.8-flash-tts",
         "",
         "Charon",
         "",
@@ -548,11 +518,6 @@
           "widget": {
             "name": "text"
           }
-        },
-        {
-          "name": "network",
-          "type": "NB_NETWORK",
-          "link": null
         }
       ],
       "outputs": [
@@ -571,7 +536,7 @@
       },
       "widgets_values": [
         "",
-        "gemini-2.5-flash-preview-tts",
+        "gemini-3.8-flash-tts",
         "",
         "Fenrir",
         "",
@@ -765,7 +730,7 @@
         435,
         -9,
         370,
-        474
+        454
       ],
       "color": "#3F789E",
       "font_size": 24,

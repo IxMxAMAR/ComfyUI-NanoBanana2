@@ -118,7 +118,7 @@
       ],
       "size": [
         320,
-        412
+        392
       ],
       "flags": {},
       "order": 4,
@@ -144,11 +144,6 @@
           "name": "image",
           "type": "IMAGE",
           "link": 3
-        },
-        {
-          "name": "network",
-          "type": "NB_NETWORK",
-          "link": null
         }
       ],
       "outputs": [
@@ -167,7 +162,7 @@
       },
       "widgets_values": [
         "",
-        "gemini-3.1-flash-image",
+        "gemini-nano-banana-2.1",
         "",
         "right",
         "Extend the scene with a misty forest in the distance, matching the existing lighting",
@@ -257,7 +252,7 @@
         435,
         -9,
         370,
-        506
+        486
       ],
       "color": "#3F789E",
       "font_size": 24,
