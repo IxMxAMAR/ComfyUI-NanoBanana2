@@ -75,18 +75,21 @@ def test_files_upload_sends_resolved_path(monkeypatch):
     assert uploaded == [os.path.realpath(path)]
 
 
-def test_files_upload_rejects_outside_and_missing_alike(monkeypatch, tmp_path):
+def test_files_upload_rejects_outside_paths(monkeypatch, tmp_path):
     monkeypatch.setattr(extra, "get_client", lambda key: pytest.fail("client must not be built"))
     outside = tmp_path / "a.txt"
     outside.write_text("x")
     node = NODES["NanoBanana_FilesUpload"]()
-    messages = []
-    for p in (str(outside), str(tmp_path / "missing.txt"),
-              os.path.join(folder_paths.get_input_directory(), "missing.txt")):
-        with pytest.raises(ValueError) as exc:
+    for p in (str(outside), str(tmp_path / "missing.txt")):
+        with pytest.raises(ValueError, match="must be inside"):
             node.upload("key", p)
-        messages.append(str(exc.value))
-    assert len(set(messages)) == 1
+
+
+@pytest.mark.parametrize("name", ["missing.txt", ""])
+def test_files_upload_reports_missing_file_inside_input(monkeypatch, name):
+    monkeypatch.setattr(extra, "get_client", lambda key: pytest.fail("client must not be built"))
+    with pytest.raises(ValueError, match="file not found"):
+        NODES["NanoBanana_FilesUpload"]().upload("key", name)
 
 
 # ---------------------------------------------------------------------------
