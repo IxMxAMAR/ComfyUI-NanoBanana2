@@ -50,7 +50,7 @@ def _audio_interaction():
 
 
 def _patch_client(monkeypatch, module, client):
-    monkeypatch.setattr(module, "get_client", lambda key, network=None: client)
+    monkeypatch.setattr(module, "get_client", lambda key: client)
 
 
 def _image(batch=1):
@@ -81,7 +81,11 @@ def test_new_models_present():
             "gemini-3-pro-image"} <= set(client_mod.IMAGE_MODELS)
     assert {"gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"} <= set(client_mod.TTS_MODELS)
     assert "lyria-3.5" in client_mod.LYRIA_MODELS
-    assert client_mod.OMNI_MODELS == ["gemini-omni-1.1-flash"]
+    assert client_mod.OMNI_MODELS[0] == "gemini-omni-1.2-flash"
+    assert "gemini-omni-1.1-flash" in client_mod.OMNI_MODELS
+    assert {"gemini-nano-banana-2.1"} <= set(client_mod.IMAGE_MODELS)
+    assert {"gemini-4-argon", "gemini-4-carbon", "gemini-4-hydrogen",
+            "gemini-4-neon"} <= set(client_mod.TEXT_MODELS)
     assert client_mod.TRANSCRIBE_MODELS == ["gemini-3.5-transcribe"]
 
 
@@ -98,11 +102,14 @@ def test_defaults_moved_off_shut_down_models():
     video = NODES["NanoBanana_VideoGen"].INPUT_TYPES()
     assert video["required"]["model"][1]["default"] == "veo-3.1-fast-generate-preview"
     vision = NODES["NanoBanana_Vision"].INPUT_TYPES()
-    assert vision["required"]["model"][1]["default"] == "gemini-3.1-flash-lite"
+    assert vision["required"]["model"][1]["default"] == "gemini-3.5-flash-lite"
     for node in ("NanoBanana_ImageGen", "NanoBanana_ImageEdit",
                  "NanoBanana_Inpaint", "NanoBanana_Outpaint"):
         spec = NODES[node].INPUT_TYPES()["required"]["model"]
-        assert spec[1]["default"] == "gemini-3.1-flash-image"
+        assert spec[1]["default"] == "gemini-nano-banana-2.1"
+    assert NODES["NanoBanana_TTS"].INPUT_TYPES()["required"]["model"][1]["default"] == "gemini-3.8-flash-tts"
+    assert NODES["NanoBanana_OmniVideoGen"].INPUT_TYPES()["required"]["model"][1]["default"] == "gemini-omni-1.2-flash"
+    assert NODES["NanoBanana_Embed"].INPUT_TYPES()["required"]["model"][1]["default"] == "gemini-embedding-2"
 
 
 def test_image_option_additions():
@@ -115,14 +122,14 @@ def test_image_option_additions():
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("node, appended", [
-    ("NanoBanana_Vision", ["network", "media_resolution"]),
-    ("NanoBanana_ImageGen", ["network", "search_grounding"]),
-    ("NanoBanana_VisionOCR", ["network", "media_resolution"]),
-    ("NanoBanana_TTS", ["network", "custom_voice"]),
-    ("NanoBanana_MusicGen", ["sample_count", "image", "network"]),
-    ("NanoBanana_VideoGen", ["network", "resolution", "last_frame"]),
+    ("NanoBanana_Vision", ["media_resolution"]),
+    ("NanoBanana_ImageGen", ["search_grounding"]),
+    ("NanoBanana_VisionOCR", ["media_resolution"]),
+    ("NanoBanana_TTS", ["custom_voice"]),
+    ("NanoBanana_MusicGen", ["sample_count", "image"]),
+    ("NanoBanana_VideoGen", ["resolution", "last_frame"]),
     ("NanoBanana_AudioTranscribe",
-     ["network", "language_codes", "custom_vocabulary", "diarization", "transcription_mode"]),
+     ["language_codes", "custom_vocabulary", "diarization", "transcription_mode"]),
 ])
 def test_new_inputs_are_appended_last(node, appended):
     keys = list(NODES[node].INPUT_TYPES()["optional"])
@@ -426,8 +433,8 @@ def test_veo_resolution_and_last_frame(monkeypatch, output_dir):
     calls = []
     _patch_client(monkeypatch, core, SimpleNamespace(models=models))
     NODES["NanoBanana_VideoGen"]().generate(
-        "key", "veo-3.1-fast-generate-preview", "a walk", source_image=_image(),
-        last_frame=_image(), resolution="1080p",
+        "key", "veo-3.1-fast-generate-preview", "a walk", custom_model="veo-3.2-generate-preview",
+        source_image=_image(), last_frame=_image(), resolution="1080p",
     )
     config = calls[0]["config"]
     assert config.resolution == "1080p"
@@ -445,9 +452,24 @@ def test_veo_defaults_send_no_new_fields(monkeypatch, output_dir):
     calls = []
     models = SimpleNamespace(generate_videos=lambda **kw: calls.append(kw) or operation)
     _patch_client(monkeypatch, core, SimpleNamespace(models=models))
-    NODES["NanoBanana_VideoGen"]().generate("key", "veo-3.1-generate-preview", "a walk")
+    NODES["NanoBanana_VideoGen"]().generate(
+        "key", "veo-3.1-generate-preview", "a walk", custom_model="veo-3.2-generate-preview")
     config = calls[0]["config"]
     assert config.resolution is None and config.last_frame is None
+
+
+@pytest.mark.parametrize("model", list(client_mod.VEO_MODELS))
+def test_shut_down_veo_models_name_the_replacement(monkeypatch, model):
+    _patch_client(monkeypatch, core, SimpleNamespace())
+    with pytest.raises(ValueError, match="gemini-omni-1.2-flash"):
+        NODES["NanoBanana_VideoGen"]().generate("key", model, "a walk")
+
+
+@pytest.mark.parametrize("model", list(client_mod.IMAGEN_MODELS))
+def test_shut_down_imagen_models_name_the_replacement(monkeypatch, model):
+    _patch_client(monkeypatch, core, SimpleNamespace())
+    with pytest.raises(ValueError, match="gemini-nano-banana-2.1"):
+        NODES["NanoBanana_ImagenGen"]().generate("key", model, "a cat")
 
 
 # ---------------------------------------------------------------------------

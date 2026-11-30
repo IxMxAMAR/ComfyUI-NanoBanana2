@@ -19,13 +19,14 @@ v2.1 changes (security & robustness pass, 2026-05-17):
     redacts exception text before printing.
 """
 
-import functools
+import collections
 import hashlib
+import logging
 import os
 import random
 import re
+import threading
 import time
-import logging
 
 logger = logging.getLogger(__name__)
 
@@ -59,98 +60,46 @@ def redact_secret(text: str) -> str:
 # Bounded client cache (LRU over hashed key)
 # ---------------------------------------------------------------------------
 
-# ---------------------------------------------------------------------------
-# Network routing (proxy support)
-# ---------------------------------------------------------------------------
-
-def _network_to_proxy_url(network) -> str:
-    """Extract a single proxy URL from a NanoBanana_NetworkRoute output, or "" if
-    networking should be direct (the default).
-
-    Expected shape:
-        {"enabled": bool, "proxy_url": str, "label": str}
-    """
-    if not network:
-        return ""
-    if not isinstance(network, dict):
-        return ""
-    if not network.get("enabled", True):
-        return ""
-    return (network.get("proxy_url") or "").strip()
+_CLIENT_CACHE_SIZE = 64
+_client_cache = collections.OrderedDict()
+_client_cache_lock = threading.Lock()
 
 
-def _build_proxied_client(api_key: str, timeout_ms: int, proxy_url: str):
-    """Build a google.genai Client whose underlying httpx transport routes through
-    the supplied proxy URL. If proxy_url is empty, behave exactly like before."""
+def _build_client(api_key: str, timeout_ms: int):
     from google import genai
-    http_options = {"timeout": timeout_ms}
-    if proxy_url:
-        # httpx is a transitive dep of google-genai. Build a Client whose
-        # transport tunnels through the user-supplied US (or wherever) proxy.
-        try:
-            import httpx
-            mounts = {"all://": httpx.HTTPTransport(proxy=proxy_url)}
-            http_options["client_args"] = {"mounts": mounts}
-            http_options["async_client_args"] = {"mounts": mounts}
-        except Exception as e:
-            # If httpx mounts plumbing isn't available in this version, fall
-            # back to env vars — google-genai's underlying httpx still respects
-            # HTTPS_PROXY at Client construction time.
-            print(f"[NanoBanana Network] httpx mounts unavailable ({e}); using HTTPS_PROXY env fallback")
-            os.environ["HTTP_PROXY"] = proxy_url
-            os.environ["HTTPS_PROXY"] = proxy_url
+    # v1beta carries the Interactions API, Live and the -latest aliases; google-genai 3.x
+    # defaults to v1. Proxies come from HTTPS_PROXY / HTTP_PROXY in the environment.
+    http_options = {"timeout": timeout_ms, "api_version": "v1beta"}
     return genai.Client(api_key=api_key, http_options=http_options)
 
 
-# Hash → Client. lru_cache discards LRU entries past maxsize. We key by
-# (key_hash, timeout_ms, proxy_url) so each routing variant gets its own
-# cached Client instead of fighting over a single global one.
-@functools.lru_cache(maxsize=64)
-def _get_client_for_hash(key_hash: str, timeout_ms: int, proxy_url: str, _api_key: str):
-    """Internal: create or retrieve the Client for a given (key, timeout, proxy)."""
-    return _build_proxied_client(_api_key, timeout_ms, proxy_url)
-
-
-def get_client(api_key, timeout_ms=180000, network=None):
+def get_client(api_key, timeout_ms=180000):
     """Return a cached google.genai Client for the given API key.
 
-    Args:
-      api_key: Google Gemini API key.
-      timeout_ms: HTTP timeout for the underlying httpx client.
-      network: Optional NB_NETWORK config (output of NanoBanana_NetworkRoute).
-        When set with proxy_url, every request from the returned Client tunnels
-        through that proxy — e.g. point it at a US-egress SOCKS5/HTTP proxy to
-        make API calls appear to originate from the US.
-
     The cache is bounded (64 entries) and indexed by a SHA-256 hash of the key
-    plus the proxy URL, so:
-      - rotating keys across many workflows can't OOM the worker
-      - the raw key isn't held in a dict key indefinitely
-      - switching between routed/direct calls in the same workflow works
+    plus the timeout, so rotating keys across many workflows can't OOM the
+    worker and the raw key isn't held in a dict key.
     """
     if not api_key:
         raise ValueError("get_client() called with empty API key")
-    key_hash = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
-    proxy_url = _network_to_proxy_url(network)
-    return _get_client_for_hash(key_hash, int(timeout_ms), proxy_url, api_key)
-
-
-def proxy_url_from_network(network) -> str:
-    """Public helper for code paths that use raw requests (e.g. Lyria's
-    :predict endpoint) instead of the genai.Client — returns "" for direct."""
-    return _network_to_proxy_url(network)
-
-
-def proxies_for_requests(network) -> dict:
-    """Public helper that returns a `proxies=` dict to pass to `requests.post`/
-    `requests.get`. Returns {} if no proxy is configured (i.e. direct call)."""
-    url = _network_to_proxy_url(network)
-    return {"http": url, "https": url} if url else {}
+    cache_key = (hashlib.sha256(api_key.encode("utf-8")).hexdigest(), int(timeout_ms))
+    with _client_cache_lock:
+        client = _client_cache.get(cache_key)
+        if client is not None:
+            _client_cache.move_to_end(cache_key)
+            return client
+    client = _build_client(api_key, int(timeout_ms))
+    with _client_cache_lock:
+        _client_cache[cache_key] = client
+        while len(_client_cache) > _CLIENT_CACHE_SIZE:
+            _client_cache.popitem(last=False)
+    return client
 
 
 def clear_client_cache():
     """Eject all cached clients (useful for tests or after key rotation)."""
-    _get_client_for_hash.cache_clear()
+    with _client_cache_lock:
+        _client_cache.clear()
 
 
 def get_api_key(api_key_input=""):
@@ -264,6 +213,24 @@ def retry_with_backoff(fn, retries=3, base_delay=5.0, max_delay=60.0):
 
 _MODEL_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
+# Models Google has shut down, kept in the lists so saved workflows still load.
+SHUT_DOWN_MODELS = {
+    "veo-3.1-generate-preview": "gemini-omni-1.2-flash",
+    "veo-3.1-fast-generate-preview": "gemini-omni-1.2-flash",
+    "veo-3.1-lite-generate-preview": "gemini-omni-1.2-flash",
+    "imagen-4.0-ultra-generate-001": "gemini-nano-banana-2.1",
+    "imagen-4.0-generate-001": "gemini-nano-banana-2.1",
+    "imagen-4.0-fast-generate-001": "gemini-nano-banana-2.1",
+}
+
+
+def check_model_available(model_id: str) -> str:
+    """Return model_id, or raise naming the replacement if Google shut it down."""
+    replacement = SHUT_DOWN_MODELS.get(model_id)
+    if replacement:
+        raise ValueError(f"{model_id} has been shut down by Google. Use {replacement} instead.")
+    return model_id
+
 
 def sanitize_model_id(model_id: str) -> str:
     """Validate a model ID is safe to interpolate into an API URL path.
@@ -279,6 +246,12 @@ def sanitize_model_id(model_id: str) -> str:
             r"^[A-Za-z0-9._-]+$ (no slashes, no path traversal)."
         )
     return model_id
+
+
+def resolve_model(model: str, custom_model: str = "") -> str:
+    """custom_model if non-empty, else model; always validated with sanitize_model_id."""
+    custom = custom_model.strip() if custom_model else ""
+    return sanitize_model_id(custom or model)
 
 
 # ---------------------------------------------------------------------------
@@ -322,18 +295,23 @@ TEXT_MODELS = [
     "gemini-pro-latest",
     "gemini-flash-latest",
     "gemini-flash-lite-latest",
+    # --- Gemini 4 ---
+    "gemini-4-argon",
+    "gemini-4-carbon",
+    "gemini-4-hydrogen",
+    "gemini-4-neon",
     # --- Gemini 3 (stable) ---
     "gemini-3.8-flash",
-    "gemini-3.7-flash",
+    "gemini-3.7-flash",     # routed to gemini-3.8-flash
     "gemini-3.6-flash",
-    "gemini-3.5-flash",
+    "gemini-3.5-flash",     # routed to gemini-3.6-flash
     "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
     # --- Gemini 3 Previews ---
     "gemini-3-flash-preview",
     "gemini-3.1-pro-preview",
     "gemini-3.1-pro-preview-customtools",
-    # --- Gemini 2.5 (not deprecated, but only served to projects that used it before) ---
+    # --- Gemini 2.5 (pro routes to gemini-3.8-flash and flash to gemini-3.5-flash-lite from 2026-12-01) ---
     "gemini-2.5-pro",
     "gemini-2.5-flash",
     "gemini-2.5-flash-lite",
@@ -364,14 +342,15 @@ TEXT_MODELS = [
 
 # Image generation via generate_content (native multimodal output)
 IMAGE_MODELS = [
-    "gemini-3.1-flash-image",       # Nano Banana 2
+    "gemini-nano-banana-2.1",       # Nano Banana 2.1 (1K / 2K / 4K, no 512)
+    "gemini-3.1-flash-image",       # Nano Banana 2 (deprecated, no shutdown date)
     "gemini-3.1-flash-lite-image",  # Nano Banana 2 Lite (1K only)
     "gemini-3-pro-image",           # Nano Banana Pro
-    "gemini-2.5-flash-image",       # Nano Banana (scheduled shutdown 2026-10-02)
+    "gemini-2.5-flash-image",       # Nano Banana (shutdown 2027-03-15)
 ]
 
 # Imagen uses generate_images (predict) endpoint — different API path.
-# All Imagen 4 models were scheduled for shutdown on 2026-08-17.
+# All Imagen 4 models were shut down on 2026-08-17 (use gemini-nano-banana-2.1).
 IMAGEN_MODELS = [
     "imagen-4.0-ultra-generate-001",
     "imagen-4.0-generate-001",
@@ -397,8 +376,8 @@ TRANSCRIBE_MODELS = ["gemini-3.5-transcribe"]
 
 # Embedding models
 EMBEDDING_MODELS = [
-    "gemini-embedding-2",          # NEW: stable v2 (released April 2026)
-    "gemini-embedding-2-preview",
+    "gemini-embedding-2",
+    "gemini-embedding-2-preview",  # routed to gemini-embedding-2
     "gemini-embedding-001",
 ]
 
@@ -411,13 +390,14 @@ AQA_MODELS = [
 # Listed but no dedicated node yet (live streaming requires special handling)
 NATIVE_AUDIO_MODELS = [
     "gemini-2.5-flash-native-audio-latest",
-    "gemini-2.5-flash-native-audio-preview-12-2025",
+    "gemini-2.5-flash-native-audio-preview-12-2025",  # shutdown 2027-03-31, replacement gemini-3.8-live
     "gemini-2.5-flash-native-audio-preview-09-2025",
     "gemini-3.1-flash-live-preview",
+    "gemini-3.8-live",
+    "gemini-3.8-live-extended-thinking",
 ]
 
-# Veo video generation (uses predictLongRunning). Veo 3.1 is scheduled for
-# shutdown on 2026-10-22 in favour of Gemini Omni Flash.
+# Veo video generation. Veo 3.1 was shut down on 2026-10-22 in favour of Gemini Omni Flash.
 VEO_MODELS = [
     "veo-3.1-generate-preview",
     "veo-3.1-fast-generate-preview",
@@ -425,7 +405,7 @@ VEO_MODELS = [
 ]
 
 # Gemini Omni video generation/editing (Interactions API)
-OMNI_MODELS = ["gemini-omni-1.1-flash"]
+OMNI_MODELS = ["gemini-omni-1.2-flash", "gemini-omni-1.1-flash"]  # 1.1 routes to 1.2 from 2026-12-03
 OMNI_RESOLUTIONS = ["720p", "360p", "1080p", "4k"]
 
 # Lyria music models (Interactions API)

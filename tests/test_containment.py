@@ -1,0 +1,192 @@
+"""File containment, API key node, client factory and model-id validation."""
+
+import json
+import os
+import sys
+from importlib import import_module
+from types import SimpleNamespace
+
+import folder_paths
+import pytest
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(os.path.dirname(_HERE)))
+_pkg = import_module("ComfyUI-NanoBanana2")
+extra = import_module("ComfyUI-NanoBanana2.extra_nodes")
+client_mod = import_module("ComfyUI-NanoBanana2.gemini_client")
+
+NODES = _pkg.NODE_CLASS_MAPPINGS
+
+
+def _in_dir(kind, name="f.txt", data=b"hi"):
+    path = os.path.join(getattr(folder_paths, f"get_{kind}_directory")(), name)
+    with open(path, "wb") as f:
+        f.write(data)
+    return path
+
+
+# ---------------------------------------------------------------------------
+# _contained_path / FilesUpload
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("kind", ["input", "output", "temp"])
+def test_contained_path_accepts_comfy_folders(kind):
+    path = _in_dir(kind)
+    assert extra._contained_path(path) == os.path.realpath(path)
+
+
+def test_contained_path_rejects_outside(tmp_path):
+    outside = tmp_path / "secret.txt"
+    outside.write_text("x")
+    with pytest.raises(ValueError, match="input, output or temp folder"):
+        extra._contained_path(str(outside))
+
+
+def test_contained_path_rejects_traversal():
+    traversal = os.path.join(folder_paths.get_input_directory(), "..", "..", "etc", "passwd")
+    with pytest.raises(ValueError):
+        extra._contained_path(traversal)
+
+
+def test_contained_path_rejects_symlink_escape(tmp_path):
+    target = tmp_path / "secret.txt"
+    target.write_text("x")
+    link = os.path.join(folder_paths.get_input_directory(), "link.txt")
+    try:
+        os.symlink(target, link)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks not available")
+    try:
+        with pytest.raises(ValueError):
+            extra._contained_path(link)
+    finally:
+        os.unlink(link)
+
+
+def test_files_upload_sends_resolved_path(monkeypatch):
+    uploaded = []
+    files = SimpleNamespace(upload=lambda file, config: uploaded.append(file) or SimpleNamespace(uri="u", name="n"))
+    monkeypatch.setattr(extra, "get_client", lambda key: SimpleNamespace(files=files))
+    path = _in_dir("input", "doc.pdf")
+    assert NODES["NanoBanana_FilesUpload"]().upload("key", path) == ("u", "n")
+    assert uploaded == [os.path.realpath(path)]
+    uploaded.clear()
+    NODES["NanoBanana_FilesUpload"]().upload("key", "doc.pdf")
+    assert uploaded == [os.path.realpath(path)]
+
+
+def test_files_upload_rejects_outside_and_missing_alike(monkeypatch, tmp_path):
+    monkeypatch.setattr(extra, "get_client", lambda key: pytest.fail("client must not be built"))
+    outside = tmp_path / "a.txt"
+    outside.write_text("x")
+    node = NODES["NanoBanana_FilesUpload"]()
+    messages = []
+    for p in (str(outside), str(tmp_path / "missing.txt"),
+              os.path.join(folder_paths.get_input_directory(), "missing.txt")):
+        with pytest.raises(ValueError) as exc:
+            node.upload("key", p)
+        messages.append(str(exc.value))
+    assert len(set(messages)) == 1
+
+
+# ---------------------------------------------------------------------------
+# EmbedSave subdirectory
+# ---------------------------------------------------------------------------
+
+def test_embed_save_stays_in_output():
+    out = NODES["NanoBanana_EmbedSave"]().save(json.dumps([0.1, 0.2]), "v", subdirectory="embeddings")
+    root = os.path.realpath(folder_paths.get_output_directory())
+    assert os.path.commonpath([os.path.realpath(out[0]), root]) == root
+
+
+@pytest.mark.parametrize("sub", ["..", "."])
+def test_embed_save_rejects_dot_subdirectories(sub):
+    with pytest.raises(ValueError):
+        NODES["NanoBanana_EmbedSave"]().save(json.dumps([0.1]), "v", subdirectory=sub)
+
+
+def test_embed_save_rejects_symlinked_subdirectory(tmp_path):
+    link = os.path.join(folder_paths.get_output_directory(), "escape")
+    try:
+        os.symlink(tmp_path, link, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks not available")
+    try:
+        with pytest.raises(ValueError, match="inside the output directory"):
+            NODES["NanoBanana_EmbedSave"]().save(json.dumps([0.1]), "v", subdirectory="escape")
+        assert not list(tmp_path.iterdir())
+    finally:
+        os.unlink(link)
+
+
+# ---------------------------------------------------------------------------
+# API key node never reads the environment
+# ---------------------------------------------------------------------------
+
+def test_api_key_node_ignores_environment(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "AIzaFromEnv")
+    node = NODES["NanoBanana_APIKey"]()
+    assert node.provide_key("") == ("",)
+    assert node.provide_key("  AIzaTyped ") == ("AIzaTyped",)
+
+
+def test_consumers_still_fall_back_to_environment(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "AIzaFromEnv")
+    assert client_mod.get_api_key("") == "AIzaFromEnv"
+
+
+# ---------------------------------------------------------------------------
+# Client factory
+# ---------------------------------------------------------------------------
+
+def test_client_uses_v1beta_and_caches_by_hash(monkeypatch):
+    built = []
+    monkeypatch.setattr(client_mod, "_build_client", lambda key, timeout: built.append((key, timeout)) or object())
+    client_mod.clear_client_cache()
+    a = client_mod.get_client("AIzaOne")
+    assert client_mod.get_client("AIzaOne") is a
+    assert client_mod.get_client("AIzaTwo") is not a
+    assert len(built) == 2
+    assert all("AIza" not in str(k) for k in client_mod._client_cache)
+    client_mod.clear_client_cache()
+
+
+def test_build_client_sets_api_version_and_timeout(monkeypatch):
+    from google import genai
+    seen = {}
+    monkeypatch.setattr(genai, "Client", lambda **kw: seen.update(kw) or object())
+    client_mod._build_client("AIzaKey", 1234)
+    assert seen["http_options"] == {"timeout": 1234, "api_version": "v1beta"}
+
+
+def test_no_proxy_plumbing_left():
+    assert not hasattr(client_mod, "proxies_for_requests")
+    assert "NanoBanana_NetworkRoute" not in NODES
+    for cls in NODES.values():
+        inputs = cls.INPUT_TYPES()
+        for section in ("required", "optional"):
+            assert "network" not in inputs.get(section, {})
+
+
+# ---------------------------------------------------------------------------
+# Model ids
+# ---------------------------------------------------------------------------
+
+def test_resolve_model_validates_both_sources():
+    assert client_mod.resolve_model("gemini-3.8-flash", "") == "gemini-3.8-flash"
+    assert client_mod.resolve_model("gemini-3.8-flash", " my-model.1 ") == "my-model.1"
+    for bad in ("../x", "a/b", "a:b", "a b", "a?b=1"):
+        with pytest.raises(ValueError):
+            client_mod.resolve_model("gemini-3.8-flash", bad)
+
+
+def test_text_node_rejects_bad_custom_model(monkeypatch):
+    monkeypatch.setattr(extra, "get_client", lambda key: pytest.fail("client must not be built"))
+    with pytest.raises(ValueError, match="Invalid model ID"):
+        NODES["NanoBanana_TextGenCode"]().generate("key", "gemini-3.8-flash", "hi", custom_model="models/x:predict")
+
+
+def test_check_model_available():
+    assert client_mod.check_model_available("gemini-3.8-flash") == "gemini-3.8-flash"
+    with pytest.raises(ValueError, match="gemini-nano-banana-2.1"):
+        client_mod.check_model_available("imagen-4.0-generate-001")
