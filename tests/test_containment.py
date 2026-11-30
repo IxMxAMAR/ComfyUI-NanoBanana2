@@ -193,3 +193,13 @@ def test_check_model_available():
     assert client_mod.check_model_available("gemini-3.8-flash") == "gemini-3.8-flash"
     with pytest.raises(ValueError, match="gemini-nano-banana-2.1"):
         client_mod.check_model_available("imagen-4.0-generate-001")
+
+
+def test_contained_path_never_resolves_unc(monkeypatch):
+    seen = []
+    realpath = os.path.realpath
+    monkeypatch.setattr(os.path, "realpath", lambda p, *a, **k: seen.append(str(p)) or realpath(p, *a, **k))
+    for value in (r"\attacker.invalid\share\x.png", "//attacker.invalid/share/x.png"):
+        with pytest.raises(ValueError, match="input, output or temp folder"):
+            extra._contained_path(value)
+    assert not any("attacker" in p for p in seen)
