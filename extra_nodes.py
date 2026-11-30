@@ -104,7 +104,7 @@ class NanoBanana_FilesUpload(AlwaysExecuteMixin):
             path = folder_paths.get_annotated_filepath(path)
         path = _contained_path(path)
         if not os.path.isfile(path):
-            raise ValueError("NanoBanana2: path must be inside ComfyUI's input, output or temp folder")
+            raise ValueError(f"NanoBanana2: file not found: {os.path.basename(path)!r}")
 
         key = get_api_key(api_key)
         client = get_client(key)
