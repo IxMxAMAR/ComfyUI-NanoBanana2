@@ -61,11 +61,6 @@
           "widget": {
             "name": "api_key"
           }
-        },
-        {
-          "name": "network",
-          "type": "NB_NETWORK",
-          "link": null
         }
       ],
       "outputs": [
@@ -136,7 +131,7 @@
       ],
       "size": [
         320,
-        492
+        472
       ],
       "flags": {},
       "order": 4,
@@ -174,11 +169,6 @@
           "name": "reference_image_3",
           "type": "IMAGE",
           "link": null
-        },
-        {
-          "name": "network",
-          "type": "NB_NETWORK",
-          "link": null
         }
       ],
       "outputs": [
@@ -197,7 +187,7 @@
       },
       "widgets_values": [
         "",
-        "gemini-3.1-flash-image",
+        "gemini-nano-banana-2.1",
         "",
         "Change the watch strap colour to rose gold, keep all other elements identical",
         "",
@@ -238,11 +228,11 @@
       "type": "NanoBanana_ImageEdit",
       "pos": [
         860,
-        2480
+        2440
       ],
       "size": [
         320,
-        492
+        472
       ],
       "flags": {},
       "order": 6,
@@ -280,11 +270,6 @@
           "name": "reference_image_3",
           "type": "IMAGE",
           "link": null
-        },
-        {
-          "name": "network",
-          "type": "NB_NETWORK",
-          "link": null
         }
       ],
       "outputs": [
@@ -303,7 +288,7 @@
       },
       "widgets_values": [
         "",
-        "gemini-3.1-flash-image",
+        "gemini-nano-banana-2.1",
         "",
         "Place the watch on a dark slate surface with dramatic moody lighting, keep product identical",
         "",
@@ -316,7 +301,7 @@
       "type": "PreviewImage",
       "pos": [
         1260,
-        1894
+        1874
       ],
       "size": [
         320,
@@ -344,11 +329,11 @@
       "type": "NanoBanana_ImageEdit",
       "pos": [
         860,
-        3802
+        3702
       ],
       "size": [
         320,
-        492
+        472
       ],
       "flags": {},
       "order": 8,
@@ -386,11 +371,6 @@
           "name": "reference_image_3",
           "type": "IMAGE",
           "link": null
-        },
-        {
-          "name": "network",
-          "type": "NB_NETWORK",
-          "link": null
         }
       ],
       "outputs": [
@@ -410,7 +390,7 @@
       },
       "widgets_values": [
         "",
-        "gemini-3.1-flash-image",
+        "gemini-nano-banana-2.1",
         "",
         "Add a subtle nature background \u2014 blurred green leaves \u2014 while keeping the watch centred and sharp",
         "",
@@ -423,7 +403,7 @@
       "type": "PreviewImage",
       "pos": [
         1260,
-        3160
+        3100
       ],
       "size": [
         320,
@@ -451,11 +431,11 @@
       "type": "NanoBanana_Outpaint",
       "pos": [
         1660,
-        2100
+        2040
       ],
       "size": [
         320,
-        412
+        392
       ],
       "flags": {},
       "order": 10,
@@ -473,11 +453,6 @@
           "name": "image",
           "type": "IMAGE",
           "link": 13
-        },
-        {
-          "name": "network",
-          "type": "NB_NETWORK",
-          "link": null
         }
       ],
       "outputs": [
@@ -496,7 +471,7 @@
       },
       "widgets_values": [
         "",
-        "gemini-3.1-flash-image",
+        "gemini-nano-banana-2.1",
         "",
         "right",
         "Extend the studio background naturally to the right for a wide banner format, seamless, clean white gradient",
@@ -509,7 +484,7 @@
       "type": "PreviewImage",
       "pos": [
         2060,
-        2100
+        2040
       ],
       "size": [
         320,
@@ -678,7 +653,7 @@
         835,
         615,
         770,
-        1116
+        1096
       ],
       "color": "#3F789E",
       "font_size": 24,
@@ -688,9 +663,9 @@
       "title": "Variation 2",
       "bounding": [
         835,
-        1825,
+        1805,
         770,
-        1172
+        1132
       ],
       "color": "#3F789E",
       "font_size": 24,
@@ -700,9 +675,9 @@
       "title": "Variation 3",
       "bounding": [
         835,
-        3091,
+        3031,
         770,
-        1228
+        1168
       ],
       "color": "#3F789E",
       "font_size": 24,
@@ -712,7 +687,7 @@
       "title": "Banner",
       "bounding": [
         1635,
-        2031,
+        1971,
         770,
         530
       ],

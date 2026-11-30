@@ -118,7 +118,7 @@
       ],
       "size": [
         320,
-        496
+        476
       ],
       "flags": {},
       "order": 4,
@@ -158,11 +158,6 @@
         {
           "name": "ref_image_4",
           "type": "IMAGE",
-          "link": null
-        },
-        {
-          "name": "network",
-          "type": "NB_NETWORK",
           "link": null
         }
       ],
@@ -285,7 +280,7 @@
         435,
         -9,
         370,
-        590
+        570
       ],
       "color": "#3F789E",
       "font_size": 24,

@@ -45,7 +45,7 @@
       ],
       "size": [
         320,
-        616
+        596
       ],
       "flags": {},
       "order": 2,
@@ -78,11 +78,6 @@
           "name": "ref_image_4",
           "type": "IMAGE",
           "link": null
-        },
-        {
-          "name": "network",
-          "type": "NB_NETWORK",
-          "link": null
         }
       ],
       "outputs": [
@@ -102,7 +97,7 @@
       },
       "widgets_values": [
         "",
-        "gemini-3.1-flash-image",
+        "gemini-nano-banana-2.1",
         "",
         "A lone astronaut standing on the surface of Mars at dawn, dramatic red sky, dust swirling, cinematic wide shot",
         "16:9",
@@ -156,7 +151,7 @@
       ],
       "size": [
         320,
-        472
+        452
       ],
       "flags": {},
       "order": 4,
@@ -174,11 +169,6 @@
           "name": "source_image",
           "type": "IMAGE",
           "link": 4
-        },
-        {
-          "name": "network",
-          "type": "NB_NETWORK",
-          "link": null
         },
         {
           "name": "last_frame",
@@ -324,7 +314,7 @@
         435,
         -9,
         370,
-        710
+        690
       ],
       "color": "#3F789E",
       "font_size": 24,
@@ -348,7 +338,7 @@
         1235,
         -9,
         370,
-        566
+        546
       ],
       "color": "#3F789E",
       "font_size": 24,

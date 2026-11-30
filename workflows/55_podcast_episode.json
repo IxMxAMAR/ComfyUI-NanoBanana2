@@ -59,11 +59,6 @@
           "widget": {
             "name": "api_key"
           }
-        },
-        {
-          "name": "network",
-          "type": "NB_NETWORK",
-          "link": null
         }
       ],
       "outputs": [
@@ -127,11 +122,6 @@
           "widget": {
             "name": "dialogue"
           }
-        },
-        {
-          "name": "network",
-          "type": "NB_NETWORK",
-          "link": null
         }
       ],
       "outputs": [
@@ -150,7 +140,7 @@
       },
       "widgets_values": [
         "",
-        "gemini-2.5-flash-preview-tts",
+        "gemini-3.8-flash-tts",
         "Alice: Hi Bob, how are you?\nBob: I'm great, thanks!",
         "HOST",
         "Kore",
@@ -196,7 +186,7 @@
       ],
       "size": [
         320,
-        332
+        312
       ],
       "flags": {},
       "order": 5,
@@ -213,11 +203,6 @@
         {
           "name": "image",
           "type": "IMAGE",
-          "link": null
-        },
-        {
-          "name": "network",
-          "type": "NB_NETWORK",
           "link": null
         }
       ],
@@ -368,7 +353,7 @@
         835,
         515,
         770,
-        626
+        606
       ],
       "color": "#3F789E",
       "font_size": 24,

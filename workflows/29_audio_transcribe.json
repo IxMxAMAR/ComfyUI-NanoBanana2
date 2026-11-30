@@ -77,7 +77,7 @@
       ],
       "size": [
         320,
-        380
+        360
       ],
       "flags": {},
       "order": 3,
@@ -95,11 +95,6 @@
           "name": "audio",
           "type": "AUDIO",
           "link": 2
-        },
-        {
-          "name": "network",
-          "type": "NB_NETWORK",
-          "link": null
         }
       ],
       "outputs": [
@@ -214,7 +209,7 @@
         435,
         -9,
         370,
-        474
+        454
       ],
       "color": "#3F789E",
       "font_size": 24,
