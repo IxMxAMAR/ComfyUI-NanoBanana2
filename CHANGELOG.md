@@ -5,6 +5,57 @@ All notable changes to ComfyUI-NanoBanana2 are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.8.0] — 2026-11-30
+
+Current Gemini model defaults, Gemini 4 text models, google-genai 3.x
+support, and tighter handling of files and credentials.
+
+### Added
+
+- **Models:** `gemini-nano-banana-2.1` (Nano Banana 2.1, 1K / 2K / 4K),
+  `gemini-omni-1.2-flash`, and the Gemini 4 text models `gemini-4-argon`,
+  `gemini-4-carbon`, `gemini-4-hydrogen` and `gemini-4-neon`.
+  `gemini-3.8-live` and `gemini-3.8-live-extended-thinking` are listed with
+  the other native-audio models.
+- Works with google-genai 2.x and 3.x. The client always talks to the
+  `v1beta` API, which the Interactions API and the `-latest` aliases need.
+
+### Changed
+
+- **Defaults:** Image nodes default to `gemini-nano-banana-2.1`, Gemini Omni
+  Video to `gemini-omni-1.2-flash`, Text-to-Speech and TTS Multi-Speaker to
+  `gemini-3.8-flash-tts`, Text Embeddings to `gemini-embedding-2`, Vision to
+  `gemini-3.5-flash-lite`, and Ask Uploaded File to `gemini-3.8-flash`.
+  Saved workflows keep the models they were saved with.
+- Veo 3.1 and Imagen 4 are shut down. Their nodes and model entries stay so
+  saved workflows still load, but running one now raises an error naming the
+  replacement (`gemini-omni-1.2-flash` or `gemini-nano-banana-2.1`).
+- Model notes updated: `gemini-3.7-flash`, `gemini-3.5-flash` and
+  `gemini-embedding-2-preview` are routed to newer models by Google,
+  `gemini-2.5-flash-image` shuts down on 2027-03-15, and `gemini-2.5-pro` /
+  `gemini-2.5-flash` are routed to `gemini-3.8-flash` / `gemini-3.5-flash-lite`
+  from 2026-12-01.
+- Every `custom_model` input is checked against `[A-Za-z0-9._-]` before it is
+  used in a request.
+- **File inputs are now limited to ComfyUI's input, output and temp folders.**
+  Files Upload takes a path inside those folders or a file name in the input
+  folder; Save Embedding writes only inside the output folder.
+- Veo results are only downloaded over https from Google hosts, and each
+  redirect is checked.
+- The API Key node outputs exactly what is typed into it. Leave it blank (or
+  skip the node) and the generation nodes read `GEMINI_API_KEY` themselves.
+- The Gemini client cache holds up to 64 clients and no longer keeps the raw
+  key in its lookup key.
+
+### Removed
+
+- The **Network Route** node, the `NB_NETWORK` type and the `network` input on
+  every node. To use a proxy, set `HTTPS_PROXY` / `HTTP_PROXY` in the
+  environment before starting ComfyUI; the Gemini client honors them.
+- The `httpx[socks]` dependency; only `google-genai` is required.
+- Unused download helpers and the unused dual-key API node class from
+  `shared/`.
+
 ## [2.7.0] — 2026-10-02
 
 Catches the pack up with the current Gemini API: new model generations, the
