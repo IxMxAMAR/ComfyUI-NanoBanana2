@@ -199,7 +199,7 @@ def test_contained_path_never_resolves_unc(monkeypatch):
     seen = []
     realpath = os.path.realpath
     monkeypatch.setattr(os.path, "realpath", lambda p, *a, **k: seen.append(str(p)) or realpath(p, *a, **k))
-    for value in (r"\attacker.invalid\share\x.png", "//attacker.invalid/share/x.png"):
+    for value in (r"\\attacker.invalid\share\x.png", "//attacker.invalid/share/x.png"):
         with pytest.raises(ValueError, match="input, output or temp folder"):
             extra._contained_path(value)
     assert not any("attacker" in p for p in seen)
