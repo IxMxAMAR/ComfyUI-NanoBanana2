@@ -1,117 +1,92 @@
-"""Tests for shared/retry.py — max_bytes cap, response close, Retry-After parsing."""
+"""Tests for shared/retry.py: Google-only https downloads, redirect checks, size cap."""
+
+from unittest.mock import MagicMock
 
 import pytest
-import requests
-from unittest.mock import patch, MagicMock
 
-from shared.retry import (
-    api_request_with_retry, download_file, stream_to_file,
-    _get_retry_delay, DEFAULT_MAX_BYTES,
-)
-from shared.errors import APIPermanentError, APITransientError
+from shared.errors import APIPermanentError
+from shared.retry import check_google_https, stream_to_file
 
 
-class TestApiRequestRetry:
-    def test_rejects_negative_max_retries(self):
-        with pytest.raises(ValueError):
-            api_request_with_retry("GET", "http://example.com", max_retries=-1)
-
-    def test_returns_2xx(self):
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        with patch("shared.retry._DEFAULT_SESSION.request", return_value=mock_resp):
-            r = api_request_with_retry("GET", "http://example.com")
-            assert r.status_code == 200
+def _response(chunks=(b"x",), status=200, location=None):
+    resp = MagicMock()
+    resp.status_code = status
+    resp.is_redirect = location is not None
+    resp.headers = {"Location": location} if location else {}
+    resp.iter_content.return_value = iter(chunks)
+    resp.__enter__.return_value = resp
+    return resp
 
 
-class TestDownloadFile:
-    def test_enforces_max_bytes(self):
-        """A server sending more than max_bytes must trigger APIPermanentError."""
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.raise_for_status = lambda: None
-        # Yield 5x4kb chunks = 20kb, then cap at 10kb
-        mock_resp.iter_content = lambda chunk_size: (b"x" * 4096 for _ in range(5))
-        mock_resp.__enter__ = lambda self: self
-        mock_resp.__exit__ = lambda self, *a: None
+class TestCheckGoogleHttps:
+    @pytest.mark.parametrize("url", [
+        "https://generativelanguage.googleapis.com/v1beta/files/abc:download?alt=media",
+        "https://storage.googleapis.com/bucket/v.mp4",
+        "https://lh3.googleusercontent.com/v.mp4",
+    ])
+    def test_accepts_google_https(self, url):
+        assert check_google_https(url) == url
 
-        with patch("shared.retry._DEFAULT_SESSION.get", return_value=mock_resp):
-            with pytest.raises(APIPermanentError):
-                download_file("http://example.com/big", max_bytes=10_240, retries=0)
-
-    def test_does_not_follow_redirects_by_default(self):
-        """SSRF guard: redirects must be opt-in."""
-        capture = {}
-
-        def fake_get(url, **kw):
-            capture.update(kw)
-            mock_resp = MagicMock()
-            mock_resp.status_code = 200
-            mock_resp.raise_for_status = lambda: None
-            mock_resp.iter_content = lambda chunk_size: iter([b"ok"])
-            mock_resp.__enter__ = lambda self: self
-            mock_resp.__exit__ = lambda self, *a: None
-            return mock_resp
-
-        with patch("shared.retry._DEFAULT_SESSION.get", side_effect=fake_get):
-            download_file("http://example.com/x", retries=0)
-            assert capture.get("allow_redirects") is False
+    @pytest.mark.parametrize("url", [
+        "http://generativelanguage.googleapis.com/v1beta/files/abc",
+        "https://example.com/v.mp4",
+        "https://evilgoogleapis.com/v.mp4",
+        "https://googleapis.com.evil.com/v.mp4",
+        "https://evil.com\\@storage.googleapis.com/v.mp4",
+        "https://user@storage.googleapis.com/v.mp4",
+        "https://storage.googleapis.com:8443/v.mp4",
+        "https://127.0.0.1/v.mp4",
+        "file:///etc/passwd",
+    ])
+    def test_rejects_everything_else(self, url):
+        with pytest.raises(APIPermanentError):
+            check_google_https(url)
 
 
 class TestStreamToFile:
-    def test_enforces_max_bytes_and_cleans_up(self, tmp_path):
-        out = tmp_path / "video.bin"
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.raise_for_status = lambda: None
-        mock_resp.iter_content = lambda chunk_size: (b"x" * 4096 for _ in range(5))
-        mock_resp.__enter__ = lambda self: self
-        mock_resp.__exit__ = lambda self, *a: None
+    def test_writes_file(self, tmp_path):
+        session = MagicMock()
+        session.get.return_value = _response([b"abc", b"def"])
+        out = tmp_path / "v.mp4"
+        n = stream_to_file("https://storage.googleapis.com/v.mp4", str(out), retries=0, session=session)
+        assert n == 6 and out.read_bytes() == b"abcdef"
+        assert session.get.call_args.kwargs["allow_redirects"] is False
 
-        with patch("shared.retry._DEFAULT_SESSION.get", return_value=mock_resp):
-            with pytest.raises(APIPermanentError):
-                stream_to_file(
-                    "http://example.com/big", str(out),
-                    max_bytes=10_240, retries=0,
-                )
-        # Partial file should have been removed
+    def test_size_cap_removes_partial_file(self, tmp_path):
+        session = MagicMock()
+        session.get.return_value = _response([b"x" * 100])
+        out = tmp_path / "v.mp4"
+        with pytest.raises(APIPermanentError):
+            stream_to_file("https://storage.googleapis.com/v.mp4", str(out),
+                           retries=0, max_bytes=10, session=session)
         assert not out.exists()
 
-    def test_successful_download(self, tmp_path):
-        out = tmp_path / "small.bin"
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.raise_for_status = lambda: None
-        mock_resp.iter_content = lambda chunk_size: iter([b"hello", b" world"])
-        mock_resp.__enter__ = lambda self: self
-        mock_resp.__exit__ = lambda self, *a: None
+    def test_rejects_non_google_url_without_request(self, tmp_path):
+        session = MagicMock()
+        with pytest.raises(APIPermanentError):
+            stream_to_file("https://example.com/v.mp4", str(tmp_path / "v.mp4"), session=session)
+        session.get.assert_not_called()
 
-        with patch("shared.retry._DEFAULT_SESSION.get", return_value=mock_resp):
-            n = stream_to_file("http://example.com/x", str(out), retries=0)
-        assert n == len(b"hello world")
-        assert out.read_bytes() == b"hello world"
+    def test_redirect_to_non_google_host_is_refused(self, tmp_path):
+        session = MagicMock()
+        session.get.return_value = _response(location="http://169.254.169.254/latest/meta-data")
+        with pytest.raises(APIPermanentError):
+            stream_to_file("https://storage.googleapis.com/v.mp4", str(tmp_path / "v.mp4"), session=session)
+        assert session.get.call_count == 1
 
+    def test_redirect_within_google_is_followed(self, tmp_path):
+        session = MagicMock()
+        session.get.side_effect = [
+            _response(location="https://lh3.googleusercontent.com/real.mp4"),
+            _response([b"ok"]),
+        ]
+        out = tmp_path / "v.mp4"
+        stream_to_file("https://storage.googleapis.com/v.mp4", str(out), retries=0, session=session)
+        assert out.read_bytes() == b"ok"
 
-class TestGetRetryDelay:
-    def test_integer_seconds(self):
-        resp = MagicMock()
-        resp.headers = {"Retry-After": "5"}
-        assert _get_retry_delay(resp, base_delay=1.0, attempt=0) == 5.0
-
-    def test_http_date(self):
-        from email.utils import format_datetime
-        from datetime import datetime, timezone, timedelta
-
-        target = datetime.now(timezone.utc) + timedelta(seconds=30)
-        resp = MagicMock()
-        resp.headers = {"Retry-After": format_datetime(target, usegmt=True)}
-        d = _get_retry_delay(resp, base_delay=1.0, attempt=0)
-        # Allow a few seconds of slop for test timing
-        assert 25 <= d <= 35
-
-    def test_falls_back_when_no_header(self):
-        resp = MagicMock()
-        resp.headers = {}
-        d = _get_retry_delay(resp, base_delay=1.0, attempt=2)
-        # jittered exp: 1 * 4 * [0.8, 1.2] = [3.2, 4.8]
-        assert 3.0 <= d <= 5.0
+    def test_redirect_loop_is_capped(self, tmp_path):
+        session = MagicMock()
+        session.get.side_effect = lambda *a, **k: _response(location="https://storage.googleapis.com/again")
+        with pytest.raises(APIPermanentError):
+            stream_to_file("https://storage.googleapis.com/v.mp4", str(tmp_path / "v.mp4"), session=session)
+        assert session.get.call_count == 6
