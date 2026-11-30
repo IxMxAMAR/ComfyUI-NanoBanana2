@@ -8,6 +8,8 @@ import json
 import logging
 import os
 
+import folder_paths
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -58,12 +60,8 @@ except ImportError:
 # ===================================================================
 
 def _output_dir():
-    """ComfyUI's output directory (cwd/output when running outside ComfyUI)."""
-    try:
-        import folder_paths
-        path = folder_paths.get_output_directory()
-    except ImportError:
-        path = os.path.join(os.getcwd(), "output")
+    """ComfyUI's output directory."""
+    path = folder_paths.get_output_directory()
     os.makedirs(path, exist_ok=True)
     return path
 
