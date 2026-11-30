@@ -53,15 +53,12 @@ def test_imagen_safety_filter_dropdown_has_multiple_options():
     assert len(IMAGEN_SAFETY_LEVELS) >= 4
 
 
-def test_image_models_includes_nano_banana_2_as_default():
-    """v2.0 default was the older 2.5-flash-image; v2.1 should keep the
-    upstream fix that defaults to 3.1-flash-image-preview (Nano Banana 2)."""
+def test_image_models_default_is_current_nano_banana():
     cls = _pkg.NODE_CLASS_MAPPINGS["NanoBanana_ImageGen"]
     it = cls.INPUT_TYPES()
     model_field = it["required"]["model"]
     default = model_field[1]["default"]
-    assert "3.1" in default or "image" in default, \
-        f"ImageGen default {default!r} looks wrong"
+    assert default == "gemini-nano-banana-2.1"
 
 
 def test_imagen_seed_min_is_negative_one():
@@ -129,26 +126,13 @@ def test_cost_estimate_node_returns_int_float_string():
     assert cls.RETURN_TYPES == ("INT", "FLOAT", "STRING")
 
 
-def test_embed_save_rejects_path_traversal(tmp_path, monkeypatch):
-    """Ensure EmbedSave basenames the filename — no `..` escapes."""
+def test_embed_save_rejects_path_traversal():
+    """EmbedSave basenames the filename and subdirectory; the result stays in output."""
     import json as _json
+    import folder_paths
     cls = _pkg.NODE_CLASS_MAPPINGS["NanoBanana_EmbedSave"]
-    inst = cls()
-    # Monkeypatch folder_paths to point at tmp
-    import sys as _sys
-
-    class _FakeFolderPaths:
-        @staticmethod
-        def get_output_directory():
-            return str(tmp_path)
-
-    monkeypatch.setitem(_sys.modules, "folder_paths", _FakeFolderPaths())
-
-    vec = _json.dumps([0.1, 0.2, 0.3])
-    # Attempt path traversal
-    out = inst.save(vec, "../../etc/passwd.npy", subdirectory="../../etc")
-    saved = out[0]
-    # Path must be inside tmp_path
-    assert str(tmp_path) in saved
-    # And basename'd
-    assert "passwd.npy" in saved
+    out = cls().save(_json.dumps([0.1, 0.2, 0.3]), "../../etc/passwd.npy", subdirectory="../../etc")
+    saved = os.path.realpath(out[0])
+    root = os.path.realpath(folder_paths.get_output_directory())
+    assert os.path.commonpath([saved, root]) == root
+    assert os.path.basename(saved) == "passwd.npy"

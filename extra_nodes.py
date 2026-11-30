@@ -19,6 +19,8 @@ import json
 import logging
 import os
 
+import folder_paths
+
 logger = logging.getLogger(__name__)
 
 try:
@@ -27,7 +29,7 @@ try:
         tensor_to_jpeg_bytes, tensor_to_png_bytes, comfy_to_audio_bytes,
     )
     from .gemini_client import (
-        get_client, get_api_key, retry_with_backoff, interactions_audio,
+        get_client, get_api_key, retry_with_backoff, interactions_audio, resolve_model,
         TEXT_MODELS, TTS_MODELS, TTS_VOICES, EMBEDDING_MODELS,
         THINKING_LEVELS, INTERACTIONS_TTS_MODELS, TRANSCRIBE_MODELS,
     )
@@ -37,10 +39,24 @@ except ImportError:
         tensor_to_jpeg_bytes, tensor_to_png_bytes, comfy_to_audio_bytes,
     )
     from gemini_client import (
-        get_client, get_api_key, retry_with_backoff, interactions_audio,
+        get_client, get_api_key, retry_with_backoff, interactions_audio, resolve_model,
         TEXT_MODELS, TTS_MODELS, TTS_VOICES, EMBEDDING_MODELS,
         THINKING_LEVELS, INTERACTIONS_TTS_MODELS, TRANSCRIBE_MODELS,
     )
+
+
+def _contained_path(path):
+    """Resolve path and require it to be inside ComfyUI's input, output or temp folder."""
+    real = os.path.realpath(path)
+    for root in (folder_paths.get_input_directory(), folder_paths.get_output_directory(),
+                 folder_paths.get_temp_directory()):
+        root = os.path.realpath(root)
+        try:
+            if os.path.commonpath([real, root]) == root:
+                return real
+        except ValueError:
+            continue
+    raise ValueError("NanoBanana2: path must be inside ComfyUI's input, output or temp folder")
 
 
 # ===================================================================
@@ -62,7 +78,7 @@ class NanoBanana_FilesUpload(AlwaysExecuteMixin):
                 "api_key": ("STRING", {"default": "", "password": True}),
                 "file_path": ("STRING", {
                     "default": "",
-                    "tooltip": "Absolute path to the file (PDF, video, audio, image).",
+                    "tooltip": "File in ComfyUI's input, output or temp folder (PDF, video, audio, image). A bare file name is looked up in the input folder.",
                 }),
             },
             "optional": {
@@ -74,7 +90,6 @@ class NanoBanana_FilesUpload(AlwaysExecuteMixin):
                     "default": "",
                     "tooltip": "Override the MIME type if auto-detection fails.",
                 }),
-                            "network": ("NB_NETWORK", {"tooltip": "Optional. Wire a NanoBanana - Network Route node here to route this request through that proxy (e.g. US egress)."}),
             },
         }
 
@@ -83,12 +98,16 @@ class NanoBanana_FilesUpload(AlwaysExecuteMixin):
     FUNCTION = "upload"
     CATEGORY = "NanoBanana2/Files"
 
-    def upload(self, api_key, file_path, display_name="", mime_type="", network=None):
-        key = get_api_key(api_key)
-        client = get_client(key, network=network)
+    def upload(self, api_key, file_path, display_name="", mime_type=""):
+        path = file_path.strip()
+        if not os.path.isabs(path):
+            path = folder_paths.get_annotated_filepath(path)
+        path = _contained_path(path)
+        if not os.path.isfile(path):
+            raise ValueError("NanoBanana2: path must be inside ComfyUI's input, output or temp folder")
 
-        if not file_path or not os.path.isfile(file_path):
-            raise ValueError(f"File not found: {file_path!r}")
+        key = get_api_key(api_key)
+        client = get_client(key)
 
         cfg = {}
         if display_name.strip():
@@ -97,7 +116,7 @@ class NanoBanana_FilesUpload(AlwaysExecuteMixin):
             cfg["mime_type"] = mime_type.strip()
 
         def _call():
-            f = client.files.upload(file=file_path, config=cfg or None)
+            f = client.files.upload(file=path, config=cfg or None)
             return f
 
         f = retry_with_backoff(_call)
@@ -120,7 +139,7 @@ class NanoBanana_VisionWithFile(AlwaysExecuteMixin):
         return {
             "required": {
                 "api_key": ("STRING", {"default": "", "password": True}),
-                "model": (TEXT_MODELS, {"default": "gemini-2.5-flash"}),
+                "model": (TEXT_MODELS, {"default": "gemini-3.8-flash"}),
                 "file_uri": ("STRING", {
                     "default": "",
                     "tooltip": "URI from NanoBanana Files Upload.",
@@ -137,7 +156,6 @@ class NanoBanana_VisionWithFile(AlwaysExecuteMixin):
                 "custom_model": ("STRING", {"default": ""}),
                 "temperature": ("FLOAT", {"default": 0.1, "min": 0.0, "max": 2.0, "step": 0.05}),
                 "thinking_level": (THINKING_LEVELS, {"default": "NONE"}),
-                            "network": ("NB_NETWORK", {"tooltip": "Optional. Wire a NanoBanana - Network Route node here to route this request through that proxy (e.g. US egress)."}),
             },
         }
 
@@ -147,12 +165,12 @@ class NanoBanana_VisionWithFile(AlwaysExecuteMixin):
     CATEGORY = "NanoBanana2/Files"
 
     def ask(self, api_key, model, file_uri, mime_type, prompt,
-            custom_model="", temperature=0.1, thinking_level="NONE", network=None):
+            custom_model="", temperature=0.1, thinking_level="NONE"):
         from google.genai import types
 
         key = get_api_key(api_key)
-        final_model = custom_model.strip() if custom_model and custom_model.strip() else model
-        client = get_client(key, network=network)
+        final_model = resolve_model(model, custom_model)
+        client = get_client(key)
 
         if not file_uri.strip():
             raise ValueError("file_uri is empty — upload via NanoBanana Files Upload first.")
@@ -202,7 +220,6 @@ class NanoBanana_TextGenSearch(AlwaysExecuteMixin):
                 "custom_model": ("STRING", {"default": ""}),
                 "system_instruction": ("STRING", {"multiline": True, "default": ""}),
                 "temperature": ("FLOAT", {"default": 0.3, "min": 0.0, "max": 2.0, "step": 0.05}),
-                            "network": ("NB_NETWORK", {"tooltip": "Optional. Wire a NanoBanana - Network Route node here to route this request through that proxy (e.g. US egress)."}),
             },
         }
 
@@ -212,12 +229,12 @@ class NanoBanana_TextGenSearch(AlwaysExecuteMixin):
     CATEGORY = "NanoBanana2/Text"
 
     def generate(self, api_key, model, prompt, custom_model="",
-                 system_instruction="", temperature=0.3, network=None):
+                 system_instruction="", temperature=0.3):
         from google.genai import types
 
         key = get_api_key(api_key)
-        final_model = custom_model.strip() if custom_model and custom_model.strip() else model
-        client = get_client(key, network=network)
+        final_model = resolve_model(model, custom_model)
+        client = get_client(key)
 
         cfg_kwargs = {
             "tools": [types.Tool(google_search=types.GoogleSearch())],
@@ -271,7 +288,6 @@ class NanoBanana_TextGenCode(AlwaysExecuteMixin):
             "optional": {
                 "custom_model": ("STRING", {"default": ""}),
                 "temperature": ("FLOAT", {"default": 0.1, "min": 0.0, "max": 2.0, "step": 0.05}),
-                            "network": ("NB_NETWORK", {"tooltip": "Optional. Wire a NanoBanana - Network Route node here to route this request through that proxy (e.g. US egress)."}),
             },
         }
 
@@ -280,12 +296,12 @@ class NanoBanana_TextGenCode(AlwaysExecuteMixin):
     FUNCTION = "generate"
     CATEGORY = "NanoBanana2/Text"
 
-    def generate(self, api_key, model, prompt, custom_model="", temperature=0.1, network=None):
+    def generate(self, api_key, model, prompt, custom_model="", temperature=0.1):
         from google.genai import types
 
         key = get_api_key(api_key)
-        final_model = custom_model.strip() if custom_model and custom_model.strip() else model
-        client = get_client(key, network=network)
+        final_model = resolve_model(model, custom_model)
+        client = get_client(key)
 
         # ToolCodeExecution is the correct type name in google-genai 1.x
         # (older name "CodeExecution" was removed).
@@ -339,7 +355,6 @@ class NanoBanana_TextGenURL(AlwaysExecuteMixin):
                 "system_instruction": ("STRING", {"multiline": True, "default": ""}),
                 "google_search": ("BOOLEAN", {"default": False,
                     "tooltip": "Also enable Google Search grounding."}),
-                            "network": ("NB_NETWORK", {"tooltip": "Optional. Wire a NanoBanana - Network Route node here to route this request through that proxy (e.g. US egress)."}),
             },
         }
 
@@ -349,10 +364,10 @@ class NanoBanana_TextGenURL(AlwaysExecuteMixin):
     CATEGORY = "NanoBanana2/Text"
 
     def generate(self, api_key, model, prompt, custom_model="",
-                 system_instruction="", google_search=False, network=None):
+                 system_instruction="", google_search=False):
         key = get_api_key(api_key)
-        final_model = custom_model.strip() if custom_model and custom_model.strip() else model
-        client = get_client(key, network=network)
+        final_model = resolve_model(model, custom_model)
+        client = get_client(key)
 
         request = {
             "model": final_model,
@@ -407,7 +422,7 @@ class NanoBanana_TTSMultiSpeaker(AlwaysExecuteMixin):
         return {
             "required": {
                 "api_key": ("STRING", {"default": "", "password": True}),
-                "model": (TTS_MODELS, {"default": "gemini-2.5-flash-preview-tts"}),
+                "model": (TTS_MODELS, {"default": "gemini-3.8-flash-tts"}),
                 "dialogue": ("STRING", {
                     "multiline": True,
                     "default": "Alice: Hi Bob, how are you?\nBob: I'm great, thanks!",
@@ -420,7 +435,6 @@ class NanoBanana_TTSMultiSpeaker(AlwaysExecuteMixin):
             },
             "optional": {
                 "custom_model": ("STRING", {"default": ""}),
-                            "network": ("NB_NETWORK", {"tooltip": "Optional. Wire a NanoBanana - Network Route node here to route this request through that proxy (e.g. US egress)."}),
             },
         }
 
@@ -431,14 +445,14 @@ class NanoBanana_TTSMultiSpeaker(AlwaysExecuteMixin):
 
     def generate(self, api_key, model, dialogue,
                  speaker_1_name, speaker_1_voice,
-                 speaker_2_name, speaker_2_voice, custom_model="", network=None):
+                 speaker_2_name, speaker_2_voice, custom_model=""):
         from google.genai import types
         import torch
         import numpy as np
 
         key = get_api_key(api_key)
-        final_model = custom_model.strip() if custom_model and custom_model.strip() else model
-        client = get_client(key, network=network)
+        final_model = resolve_model(model, custom_model)
+        client = get_client(key)
 
         if final_model in INTERACTIONS_TTS_MODELS:
             speakers = [
@@ -532,7 +546,6 @@ class NanoBanana_AudioTranscribe(AlwaysExecuteMixin):
                 }),
                 "include_timestamps": ("BOOLEAN", {"default": False,
                     "tooltip": "Not used by gemini-3.5-transcribe."}),
-                            "network": ("NB_NETWORK", {"tooltip": "Optional. Wire a NanoBanana - Network Route node here to route this request through that proxy (e.g. US egress)."}),
                 "language_codes": ("STRING", {"default": "",
                     "tooltip": "gemini-3.5-transcribe only. Comma-separated BCP-47 codes (e.g. en-US,es-ES). Empty = auto-detect."}),
                 "custom_vocabulary": ("STRING", {"default": "",
@@ -551,14 +564,14 @@ class NanoBanana_AudioTranscribe(AlwaysExecuteMixin):
 
     def transcribe(self, api_key, model, audio, custom_model="",
                    prompt="Transcribe this audio verbatim.",
-                   include_timestamps=False, network=None, language_codes="",
+                   include_timestamps=False, language_codes="",
                    custom_vocabulary="", diarization=False,
                    transcription_mode="VERBATIM"):
         from google.genai import types
 
         key = get_api_key(api_key)
-        final_model = custom_model.strip() if custom_model and custom_model.strip() else model
-        client = get_client(key, network=network)
+        final_model = resolve_model(model, custom_model)
+        client = get_client(key)
 
         wav_bytes = comfy_to_audio_bytes(audio, fmt="wav")
 
@@ -644,11 +657,7 @@ class NanoBanana_EmbedSave(AlwaysExecuteMixin):
 
     def save(self, embedding_json, filename, subdirectory="embeddings"):
         import numpy as np
-        try:
-            import folder_paths
-            base = folder_paths.get_output_directory()
-        except ImportError:
-            base = os.path.join(os.getcwd(), "output")
+        base = folder_paths.get_output_directory()
 
         vec = json.loads(embedding_json)
         if not isinstance(vec, list):
@@ -663,7 +672,10 @@ class NanoBanana_EmbedSave(AlwaysExecuteMixin):
         if not safe_name.endswith(".npy"):
             safe_name += ".npy"
 
-        out_dir = os.path.join(base, safe_sub) if safe_sub else base
+        root = os.path.realpath(base)
+        out_dir = os.path.realpath(os.path.join(base, safe_sub)) if safe_sub else root
+        if safe_sub in (".", "..") or os.path.commonpath([root, out_dir]) != root:
+            raise ValueError("subdirectory must stay inside the output directory")
         os.makedirs(out_dir, exist_ok=True)
         out_path = os.path.join(out_dir, safe_name)
         np.save(out_path, arr)
@@ -703,7 +715,6 @@ class NanoBanana_VisionOCR(AlwaysExecuteMixin):
                     "default": "",
                     "tooltip": "Optional language hint (e.g. 'Japanese', 'Hindi').",
                 }),
-                            "network": ("NB_NETWORK", {"tooltip": "Optional. Wire a NanoBanana - Network Route node here to route this request through that proxy (e.g. US egress)."}),
                 "media_resolution": (["AUTO", "LOW", "MEDIUM", "HIGH"], {
                     "default": "AUTO",
                     "tooltip": "Tokens spent per input image. HIGH reads fine detail and small text; LOW is cheaper. AUTO uses the model default.",
@@ -717,13 +728,13 @@ class NanoBanana_VisionOCR(AlwaysExecuteMixin):
     CATEGORY = "NanoBanana2/Image"
 
     def ocr(self, api_key, model, image, custom_model="",
-            mode="plain_text", language_hint="", network=None,
+            mode="plain_text", language_hint="",
             media_resolution="AUTO"):
         from google.genai import types
 
         key = get_api_key(api_key)
-        final_model = custom_model.strip() if custom_model and custom_model.strip() else model
-        client = get_client(key, network=network)
+        final_model = resolve_model(model, custom_model)
+        client = get_client(key)
 
         # Lossless PNG — small text in JPEG-95 loses ~30% character accuracy.
         img_bytes = tensor_to_png_bytes(image)
@@ -827,7 +838,6 @@ class NanoBanana_CostEstimate(AlwaysExecuteMixin):
                     "default": 1, "min": 1, "max": 1_000_000,
                     "tooltip": "Multiplier for batched workflows.",
                 }),
-                            "network": ("NB_NETWORK", {"tooltip": "Optional. Wire a NanoBanana - Network Route node here to route this request through that proxy (e.g. US egress)."}),
             },
         }
 
@@ -837,10 +847,10 @@ class NanoBanana_CostEstimate(AlwaysExecuteMixin):
     CATEGORY = "NanoBanana2/Config"
 
     def estimate(self, api_key, model, prompt, custom_model="",
-                 expected_output_tokens=500, runs=1, network=None):
+                 expected_output_tokens=500, runs=1):
         key = get_api_key(api_key)
-        final_model = custom_model.strip() if custom_model and custom_model.strip() else model
-        client = get_client(key, network=network)
+        final_model = resolve_model(model, custom_model)
+        client = get_client(key)
 
         resp = client.models.count_tokens(model=final_model, contents=prompt)
         in_tok = int(getattr(resp, "total_tokens", 0) or 0)

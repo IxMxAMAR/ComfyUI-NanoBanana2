@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 
 try:
     from .shared.node_utils import AlwaysExecuteMixin, OptionalRerunMixin
+    from .shared.retry import stream_to_file
     from .shared.auth import BaseAPIKeyNode
     from .shared.conversions import (
         tensor_to_jpeg_bytes, tensor_to_png_bytes,
@@ -24,7 +25,7 @@ try:
     )
     from .gemini_client import (
         get_client, get_api_key, retry_with_backoff,
-        redact_secret, sanitize_model_id, interactions_audio,
+        redact_secret, resolve_model, check_model_available, interactions_audio,
         TEXT_MODELS, IMAGE_MODELS, IMAGEN_MODELS, IMAGEN_ASPECT_RATIOS,
         IMAGEN_SAFETY_LEVELS, TTS_MODELS, TTS_VOICES, EMBEDDING_MODELS,
         VEO_MODELS, VEO_ASPECT_RATIOS, VEO_RESOLUTIONS, LYRIA_MODELS,
@@ -34,6 +35,7 @@ try:
 except ImportError:
     # Fallback for direct testing / flat layouts
     from shared.node_utils import AlwaysExecuteMixin, OptionalRerunMixin
+    from shared.retry import stream_to_file
     from shared.auth import BaseAPIKeyNode
     from shared.conversions import (
         tensor_to_jpeg_bytes, tensor_to_png_bytes,
@@ -42,7 +44,7 @@ except ImportError:
     )
     from gemini_client import (
         get_client, get_api_key, retry_with_backoff,
-        redact_secret, sanitize_model_id, interactions_audio,
+        redact_secret, resolve_model, check_model_available, interactions_audio,
         TEXT_MODELS, IMAGE_MODELS, IMAGEN_MODELS, IMAGEN_ASPECT_RATIOS,
         IMAGEN_SAFETY_LEVELS, TTS_MODELS, TTS_VOICES, EMBEDDING_MODELS,
         VEO_MODELS, VEO_ASPECT_RATIOS, VEO_RESOLUTIONS, LYRIA_MODELS,
@@ -54,12 +56,6 @@ except ImportError:
 # ===================================================================
 # Helper functions
 # ===================================================================
-
-def _resolve_model(model, custom_model):
-    """Return custom_model if non-empty, else model."""
-    cm = custom_model.strip() if custom_model else ""
-    return cm if cm else model
-
 
 def _output_dir():
     """ComfyUI's output directory (cwd/output when running outside ComfyUI)."""
@@ -283,7 +279,7 @@ def _extract_image_from_stream(client, model, contents, config, return_all=False
 # ===================================================================
 
 class NanoBanana_APIKey(BaseAPIKeyNode):
-    """NanoBanana - API key provider with GEMINI_API_KEY env-var fallback."""
+    """NanoBanana - API key node. Outputs the typed key; blank means the nodes use GEMINI_API_KEY."""
 
     ENV_VAR_NAME = "GEMINI_API_KEY"
     SERVICE_NAME = "Google Gemini"
@@ -326,7 +322,7 @@ class NanoBanana_ModelSelector:
     CATEGORY = "NanoBanana2/Config"
 
     def select(self, model, category_validate="any", custom_model=""):
-        final = _resolve_model(model, custom_model)
+        final = resolve_model(model, custom_model)
 
         if category_validate != "any" and not custom_model.strip():
             # Only validate dropdown picks, not custom overrides
@@ -523,7 +519,6 @@ class NanoBanana_TextGen(AlwaysExecuteMixin):
                     "default": "",
                     "tooltip": "JSON safety settings from Safety Settings node.",
                 }),
-                            "network": ("NB_NETWORK", {"tooltip": "Optional. Wire a NanoBanana - Network Route node here to route this request through that proxy (e.g. US egress)."}),
             },
         }
 
@@ -547,11 +542,10 @@ class NanoBanana_TextGen(AlwaysExecuteMixin):
         thinking_budget=0,
         seed=-1,
         safety_settings_json="",
-        network=None,
     ):
         key = get_api_key(api_key)
-        final_model = _resolve_model(model, custom_model)
-        client = get_client(key, network=network)
+        final_model = resolve_model(model, custom_model)
+        client = get_client(key)
 
         config = _build_config(
             modalities=["TEXT"],
@@ -624,7 +618,6 @@ class NanoBanana_PromptRefiner(AlwaysExecuteMixin):
                     "step": 0.05,
                     "tooltip": "Controls randomness in refinement.",
                 }),
-                            "network": ("NB_NETWORK", {"tooltip": "Optional. Wire a NanoBanana - Network Route node here to route this request through that proxy (e.g. US egress)."}),
             },
         }
 
@@ -643,11 +636,10 @@ class NanoBanana_PromptRefiner(AlwaysExecuteMixin):
         system_instruction="",
         thinking_level="NONE",
         temperature=0.7,
-        network=None,
     ):
         key = get_api_key(api_key)
-        final_model = _resolve_model(model, custom_model)
-        client = get_client(key, network=network)
+        final_model = resolve_model(model, custom_model)
+        client = get_client(key)
 
         target_phrase = {
             "image": "an AI Image Generator (think Imagen, Midjourney, SDXL, FLUX)",
@@ -729,7 +721,6 @@ class NanoBanana_MultiTurn(AlwaysExecuteMixin):
                     "step": 0.05,
                     "tooltip": "Controls randomness.",
                 }),
-                            "network": ("NB_NETWORK", {"tooltip": "Optional. Wire a NanoBanana - Network Route node here to route this request through that proxy (e.g. US egress)."}),
             },
         }
 
@@ -747,13 +738,12 @@ class NanoBanana_MultiTurn(AlwaysExecuteMixin):
         conversation_history="",
         system_instruction="",
         temperature=0.7,
-        network=None,
     ):
         from google.genai import types
 
         key = get_api_key(api_key)
-        final_model = _resolve_model(model, custom_model)
-        client = get_client(key, network=network)
+        final_model = resolve_model(model, custom_model)
+        client = get_client(key)
 
         # Parse existing history
         history = []
@@ -846,7 +836,6 @@ class NanoBanana_StructuredOutput(AlwaysExecuteMixin):
                     "step": 0.05,
                     "tooltip": "Lower temperature recommended for structured output.",
                 }),
-                            "network": ("NB_NETWORK", {"tooltip": "Optional. Wire a NanoBanana - Network Route node here to route this request through that proxy (e.g. US egress)."}),
             },
         }
 
@@ -864,11 +853,10 @@ class NanoBanana_StructuredOutput(AlwaysExecuteMixin):
         json_schema,
         system_instruction="",
         temperature=0.3,
-        network=None,
     ):
         key = get_api_key(api_key)
-        final_model = _resolve_model(model, custom_model)
-        client = get_client(key, network=network)
+        final_model = resolve_model(model, custom_model)
+        client = get_client(key)
 
         try:
             schema = json.loads(json_schema)
@@ -919,7 +907,7 @@ class NanoBanana_Vision(AlwaysExecuteMixin):
                     "tooltip": "NanoBanana - API key. Leave blank to use GEMINI_API_KEY env var.",
                 }),
                 "model": (TEXT_MODELS, {
-                    "default": "gemini-3.1-flash-lite",
+                    "default": "gemini-3.5-flash-lite",
                     "tooltip": "NanoBanana - model for vision analysis.",
                 }),
                 "custom_model": ("STRING", {
@@ -956,7 +944,6 @@ class NanoBanana_Vision(AlwaysExecuteMixin):
                 "ref_image_2": ("IMAGE", {"tooltip": "Second image to analyze."}),
                 "ref_image_3": ("IMAGE", {"tooltip": "Third image to analyze."}),
                 "ref_image_4": ("IMAGE", {"tooltip": "Fourth image to analyze."}),
-                            "network": ("NB_NETWORK", {"tooltip": "Optional. Wire a NanoBanana - Network Route node here to route this request through that proxy (e.g. US egress)."}),
                 "media_resolution": (["AUTO", "LOW", "MEDIUM", "HIGH"], {
                     "default": "AUTO",
                     "tooltip": "Tokens spent per input image. HIGH reads fine detail and small text; LOW is cheaper. AUTO uses the model default.",
@@ -982,14 +969,13 @@ class NanoBanana_Vision(AlwaysExecuteMixin):
         ref_image_2=None,
         ref_image_3=None,
         ref_image_4=None,
-        network=None,
         media_resolution="AUTO",
     ):
         from google.genai import types
 
         key = get_api_key(api_key)
-        final_model = _resolve_model(model, custom_model)
-        client = get_client(key, network=network)
+        final_model = resolve_model(model, custom_model)
+        client = get_client(key)
 
         # Build image parts — PNG for vision tasks where small details matter
         img_parts, img_count = _build_image_parts(
@@ -1035,7 +1021,7 @@ class NanoBanana_ImageGen(AlwaysExecuteMixin):
                     "tooltip": "NanoBanana - API key. Leave blank to use GEMINI_API_KEY env var.",
                 }),
                 "model": (IMAGE_MODELS, {
-                    "default": "gemini-3.1-flash-image",
+                    "default": "gemini-nano-banana-2.1",
                     "tooltip": "NanoBanana - image model. For Imagen models, use the dedicated Imagen Image Generation node instead.",
                 }),
                 "custom_model": ("STRING", {
@@ -1049,11 +1035,11 @@ class NanoBanana_ImageGen(AlwaysExecuteMixin):
                 }),
                 "aspect_ratio": (ASPECT_RATIOS, {
                     "default": "16:9",
-                    "tooltip": "Output image aspect ratio. 1:4, 4:1, 1:8 and 8:1 are Nano Banana 2 and 2 Lite only.",
+                    "tooltip": "Output image aspect ratio. 1:4, 4:1, 1:8 and 8:1 are Nano Banana 2, 2.1 and 2 Lite only.",
                 }),
                 "image_size": (IMAGE_SIZES, {
                     "default": "4K",
-                    "tooltip": "Output image resolution. 512 is gemini-3.1-flash-image only; gemini-3.1-flash-lite-image is 1K only.",
+                    "tooltip": "Output image resolution. 512 is gemini-3.1-flash-image only; gemini-nano-banana-2.1 takes 1K / 2K / 4K; gemini-3.1-flash-lite-image is 1K only.",
                 }),
             },
             "optional": {
@@ -1095,10 +1081,9 @@ class NanoBanana_ImageGen(AlwaysExecuteMixin):
                     "default": "",
                     "tooltip": "JSON safety settings from Safety Settings node.",
                 }),
-                            "network": ("NB_NETWORK", {"tooltip": "Optional. Wire a NanoBanana - Network Route node here to route this request through that proxy (e.g. US egress)."}),
                 "search_grounding": (["off", "web", "web + image"], {
                     "default": "off",
-                    "tooltip": "Ground the image in Google Search results. Image search needs gemini-3.1-flash-image; web search is not available on gemini-3.1-flash-lite-image.",
+                    "tooltip": "Ground the image in Google Search results. Image search needs gemini-3.1-flash-image or gemini-nano-banana-2.1; web search is not available on gemini-3.1-flash-lite-image.",
                 }),
             },
         }
@@ -1126,14 +1111,13 @@ class NanoBanana_ImageGen(AlwaysExecuteMixin):
         ref_image_3=None,
         ref_image_4=None,
         safety_settings_json="",
-        network=None,
         search_grounding="off",
     ):
         from google.genai import types
 
         key = get_api_key(api_key)
-        final_model = _resolve_model(model, custom_model)
-        client = get_client(key, network=network)
+        final_model = resolve_model(model, custom_model)
+        client = get_client(key)
 
         # Build image parts
         ref_parts, ref_count = _build_image_parts(
@@ -1187,7 +1171,7 @@ class NanoBanana_ImageEdit(AlwaysExecuteMixin):
                     "tooltip": "NanoBanana - API key. Leave blank to use GEMINI_API_KEY env var.",
                 }),
                 "model": (IMAGE_MODELS, {
-                    "default": "gemini-3.1-flash-image",
+                    "default": "gemini-nano-banana-2.1",
                     "tooltip": "Image-capable Gemini model for editing.",
                 }),
                 "custom_model": ("STRING", {
@@ -1229,7 +1213,6 @@ class NanoBanana_ImageEdit(AlwaysExecuteMixin):
                     "default": "AUTO",
                     "tooltip": "Output image resolution.",
                 }),
-                            "network": ("NB_NETWORK", {"tooltip": "Optional. Wire a NanoBanana - Network Route node here to route this request through that proxy (e.g. US egress)."}),
             },
         }
 
@@ -1252,13 +1235,12 @@ class NanoBanana_ImageEdit(AlwaysExecuteMixin):
         system_instruction="",
         aspect_ratio="AUTO",
         image_size="AUTO",
-        network=None,
     ):
         from google.genai import types
 
         key = get_api_key(api_key)
-        final_model = _resolve_model(model, custom_model)
-        client = get_client(key, network=network)
+        final_model = resolve_model(model, custom_model)
+        client = get_client(key)
 
         parts = []
 
@@ -1316,7 +1298,7 @@ class NanoBanana_Inpaint(AlwaysExecuteMixin):
                     "tooltip": "NanoBanana - API key. Leave blank to use GEMINI_API_KEY env var.",
                 }),
                 "model": (IMAGE_MODELS, {
-                    "default": "gemini-3.1-flash-image",
+                    "default": "gemini-nano-banana-2.1",
                     "tooltip": "Image-capable Gemini model for inpainting.",
                 }),
                 "custom_model": ("STRING", {
@@ -1344,7 +1326,6 @@ class NanoBanana_Inpaint(AlwaysExecuteMixin):
                     "default": "",
                     "tooltip": "System instruction for the inpainting model.",
                 }),
-                            "network": ("NB_NETWORK", {"tooltip": "Optional. Wire a NanoBanana - Network Route node here to route this request through that proxy (e.g. US egress)."}),
             },
         }
 
@@ -1363,13 +1344,12 @@ class NanoBanana_Inpaint(AlwaysExecuteMixin):
         prompt,
         reference_image=None,
         system_instruction="",
-        network=None,
     ):
         from google.genai import types
 
         key = get_api_key(api_key)
-        final_model = _resolve_model(model, custom_model)
-        client = get_client(key, network=network)
+        final_model = resolve_model(model, custom_model)
+        client = get_client(key)
 
         parts = []
 
@@ -1432,7 +1412,7 @@ class NanoBanana_Outpaint(AlwaysExecuteMixin):
                     "tooltip": "NanoBanana - API key. Leave blank to use GEMINI_API_KEY env var.",
                 }),
                 "model": (IMAGE_MODELS, {
-                    "default": "gemini-3.1-flash-image",
+                    "default": "gemini-nano-banana-2.1",
                     "tooltip": "Image-capable Gemini model for outpainting.",
                 }),
                 "custom_model": ("STRING", {
@@ -1462,7 +1442,6 @@ class NanoBanana_Outpaint(AlwaysExecuteMixin):
                     "default": "AUTO",
                     "tooltip": "Target aspect ratio after outpainting.",
                 }),
-                            "network": ("NB_NETWORK", {"tooltip": "Optional. Wire a NanoBanana - Network Route node here to route this request through that proxy (e.g. US egress)."}),
             },
         }
 
@@ -1481,13 +1460,12 @@ class NanoBanana_Outpaint(AlwaysExecuteMixin):
         prompt,
         system_instruction="",
         aspect_ratio="AUTO",
-        network=None,
     ):
         from google.genai import types
 
         key = get_api_key(api_key)
-        final_model = _resolve_model(model, custom_model)
-        client = get_client(key, network=network)
+        final_model = resolve_model(model, custom_model)
+        client = get_client(key)
 
         parts = []
 
@@ -1552,7 +1530,6 @@ class NanoBanana_ListModels(AlwaysExecuteMixin):
                     "default": "all",
                     "tooltip": "Filter by capability. 'image_generation' shows only models that can output images.",
                 }),
-                            "network": ("NB_NETWORK", {"tooltip": "Optional. Wire a NanoBanana - Network Route node here to route this request through that proxy (e.g. US egress)."}),
             },
         }
 
@@ -1561,9 +1538,9 @@ class NanoBanana_ListModels(AlwaysExecuteMixin):
     FUNCTION = "list_models"
     CATEGORY = "NanoBanana2/Config"
 
-    def list_models(self, api_key, filter="all", network=None):
+    def list_models(self, api_key, filter="all"):
         key = get_api_key(api_key)
-        client = get_client(key, network=network)
+        client = get_client(key)
 
         all_models = []
         for m in client.models.list():
@@ -1617,8 +1594,8 @@ class NanoBanana_ImagenGen(AlwaysExecuteMixin):
     """Generate images using Google Imagen models.
 
     Imagen uses a separate API endpoint (generate_images) from Gemini's image
-    generation. Google scheduled every Imagen 4 model for shutdown on
-    2026-08-17; use the Image Generation node with gemini-3.1-flash-image instead.
+    generation. Google shut down every Imagen 4 model on 2026-08-17; use the
+    Image Generation node with gemini-nano-banana-2.1 instead.
     """
 
     @classmethod
@@ -1632,7 +1609,7 @@ class NanoBanana_ImagenGen(AlwaysExecuteMixin):
                 }),
                 "model": (IMAGEN_MODELS, {
                     "default": "imagen-4.0-generate-001",
-                    "tooltip": "Imagen model. All Imagen 4 models were scheduled for shutdown on 2026-08-17; use Image Generation with gemini-3.1-flash-image.",
+                    "tooltip": "Imagen model. All Imagen 4 models were shut down on 2026-08-17; use Image Generation with gemini-nano-banana-2.1.",
                 }),
                 "prompt": ("STRING", {
                     "multiline": True,
@@ -1676,7 +1653,6 @@ class NanoBanana_ImagenGen(AlwaysExecuteMixin):
                     {"default": "allow_adult",
                      "tooltip": "Whether/how to generate people. Some models enforce stricter defaults."}
                 ),
-                            "network": ("NB_NETWORK", {"tooltip": "Optional. Wire a NanoBanana - Network Route node here to route this request through that proxy (e.g. US egress)."}),
             },
         }
 
@@ -1697,15 +1673,14 @@ class NanoBanana_ImagenGen(AlwaysExecuteMixin):
         seed=-1,
         safety_filter_level="block_low_and_above",
         person_generation="allow_adult",
-        network=None,
     ):
         from google.genai import types
         import torch
         import numpy as np
 
+        final_model = check_model_available(resolve_model(model, custom_model))
         key = get_api_key(api_key)
-        final_model = _resolve_model(model, custom_model)
-        client = get_client(key, network=network)
+        client = get_client(key)
 
         cfg_kwargs = {
             "number_of_images": number_of_images,
@@ -1789,7 +1764,7 @@ class NanoBanana_TTS(AlwaysExecuteMixin):
             "required": {
                 "api_key": ("STRING", {"default": "", "password": True,
                     "tooltip": "NanoBanana - API key. Leave blank to use GEMINI_API_KEY env var."}),
-                "model": (TTS_MODELS, {"default": "gemini-2.5-flash-preview-tts",
+                "model": (TTS_MODELS, {"default": "gemini-3.8-flash-tts",
                     "tooltip": "TTS model. gemini-3.8-flash-tts is the flagship, 3.8-flash-lite-tts the fast one."}),
                 "text": ("STRING", {"multiline": True, "default": "",
                     "tooltip": "Text to speak. Can include speaker tags for multi-speaker dialogue."}),
@@ -1800,7 +1775,6 @@ class NanoBanana_TTS(AlwaysExecuteMixin):
                 "custom_model": ("STRING", {"default": ""}),
                 "style_prompt": ("STRING", {"multiline": True, "default": "",
                     "tooltip": "Optional style instruction (e.g., 'cheerful and friendly'). Prepended to the text on 2.5/3.1 models; sent as speech style on 3.8 models."}),
-                            "network": ("NB_NETWORK", {"tooltip": "Optional. Wire a NanoBanana - Network Route node here to route this request through that proxy (e.g. US egress)."}),
                 "custom_voice": ("STRING", {"default": "",
                     "tooltip": "gemini-3.8 TTS only. A voice name from the extended voice library or a voice_... / voicekey_... ID from voice design or replication. Overrides the voice dropdown."}),
             },
@@ -1811,7 +1785,7 @@ class NanoBanana_TTS(AlwaysExecuteMixin):
     FUNCTION = "generate"
     CATEGORY = "NanoBanana2/Audio"
 
-    def generate(self, api_key, model, text, voice, custom_model="", style_prompt="", network=None,
+    def generate(self, api_key, model, text, voice, custom_model="", style_prompt="",
                  custom_voice=""):
         from google.genai import types
         import torch
@@ -1828,8 +1802,8 @@ class NanoBanana_TTS(AlwaysExecuteMixin):
                   "may approach API limits, consider splitting.")
 
         key = get_api_key(api_key)
-        final_model = _resolve_model(model, custom_model)
-        client = get_client(key, network=network)
+        final_model = resolve_model(model, custom_model)
+        client = get_client(key)
 
         if final_model in INTERACTIONS_TTS_MODELS:
             turn = {"type": "text", "text": text}
@@ -1897,7 +1871,7 @@ class NanoBanana_Embed(AlwaysExecuteMixin):
         return {
             "required": {
                 "api_key": ("STRING", {"default": "", "password": True}),
-                "model": (EMBEDDING_MODELS, {"default": "gemini-embedding-001"}),
+                "model": (EMBEDDING_MODELS, {"default": "gemini-embedding-2"}),
                 "text": ("STRING", {"multiline": True, "default": ""}),
             },
             "optional": {
@@ -1909,7 +1883,6 @@ class NanoBanana_Embed(AlwaysExecuteMixin):
                                "tooltip": "Optimize the embedding for this downstream task. Ignored by gemini-embedding-2, which has no task_type."}),
                 "output_dim": ("INT", {"default": 768, "min": 128, "max": 3072, "step": 128,
                     "tooltip": "Output dimensionality. Larger = more expressive. gemini-embedding-001 vectors below 3072 are not normalized."}),
-                            "network": ("NB_NETWORK", {"tooltip": "Optional. Wire a NanoBanana - Network Route node here to route this request through that proxy (e.g. US egress)."}),
             },
         }
 
@@ -1919,12 +1892,12 @@ class NanoBanana_Embed(AlwaysExecuteMixin):
     CATEGORY = "NanoBanana2/Embeddings"
 
     def embed(self, api_key, model, text, custom_model="",
-              task_type="SEMANTIC_SIMILARITY", output_dim=768, network=None):
+              task_type="SEMANTIC_SIMILARITY", output_dim=768):
         from google.genai import types
 
         key = get_api_key(api_key)
-        final_model = _resolve_model(model, custom_model)
-        client = get_client(key, network=network)
+        final_model = resolve_model(model, custom_model)
+        client = get_client(key)
 
         config_kwargs = {"output_dimensionality": output_dim}
         if not final_model.startswith("gemini-embedding-2"):
@@ -1954,8 +1927,8 @@ class NanoBanana_VideoGen(AlwaysExecuteMixin):
     Uses the predictLongRunning endpoint with polling. Veo 3.1 produces 4-8
     second videos with native audio. Can be text-to-video, image-to-video
     (source_image) or first/last-frame video (source_image + last_frame).
-    Google scheduled Veo 3.1 for shutdown on 2026-10-22; the Gemini Omni
-    Video node replaces it.
+    Google shut Veo 3.1 down on 2026-10-22; the Gemini Omni Video node
+    replaces it.
     """
 
     @classmethod
@@ -1982,7 +1955,6 @@ class NanoBanana_VideoGen(AlwaysExecuteMixin):
                 "poll_interval": ("INT", {"default": 10, "min": 2, "max": 60,
                     "tooltip": "Seconds between operation polls. Lower = "
                                "more responsive cancel, higher = less API noise."}),
-                            "network": ("NB_NETWORK", {"tooltip": "Optional. Wire a NanoBanana - Network Route node here to route this request through that proxy (e.g. US egress)."}),
                 "resolution": (VEO_RESOLUTIONS, {"default": "AUTO",
                     "tooltip": "Output resolution. AUTO uses the model default (720p). "
                                "4k is not available on veo-3.1-lite."}),
@@ -1998,24 +1970,17 @@ class NanoBanana_VideoGen(AlwaysExecuteMixin):
     def generate(self, api_key, model, prompt, custom_model="", source_image=None,
                  aspect_ratio="16:9", number_of_videos=1, negative_prompt="",
                  seed=-1, duration_seconds=8, timeout_seconds=600,
-                 poll_interval=10, network=None, resolution="AUTO",
+                 poll_interval=10, resolution="AUTO",
                  last_frame=None):
         from google.genai import types
         import time
         import uuid
-        from urllib.parse import urlparse
 
-        try:
-            from .shared.retry import stream_to_file
-        except ImportError:
-            from shared.retry import stream_to_file
-
+        final_model = check_model_available(resolve_model(model, custom_model))
         output_dir = _output_dir()
 
         key = get_api_key(api_key)
-        # Sanitize so a malicious custom_model can't escape /models/ in URL.
-        final_model = sanitize_model_id(_resolve_model(model, custom_model))
-        client = get_client(key, network=network)
+        client = get_client(key)
 
         cfg_kwargs = {
             "aspect_ratio": aspect_ratio,
@@ -2078,17 +2043,7 @@ class NanoBanana_VideoGen(AlwaysExecuteMixin):
             if hasattr(video_obj, "save"):
                 video_obj.save(file_path)
             elif hasattr(video_obj, "uri") and video_obj.uri:
-                # SSRF guard — the SDK should only ever hand us googleapis or
-                # googleusercontent URIs. Refuse anything else.
-                netloc = urlparse(video_obj.uri).netloc.lower()
-                if not (netloc.endswith(".googleapis.com")
-                        or netloc.endswith(".googleusercontent.com")
-                        or netloc == "googleapis.com"
-                        or netloc == "googleusercontent.com"):
-                    raise RuntimeError(
-                        f"Refusing to download video from non-Google host: {netloc}"
-                    )
-                # stream_to_file enforces size cap + cleans up on failure.
+                # stream_to_file only fetches https Google hosts, with a size cap.
                 stream_to_file(
                     video_obj.uri, file_path,
                     timeout=300, max_bytes=2 * 1024 * 1024 * 1024,  # 2 GiB cap
@@ -2125,7 +2080,7 @@ class NanoBanana_OmniVideoGen(AlwaysExecuteMixin):
         return {
             "required": {
                 "api_key": ("STRING", {"default": "", "password": True}),
-                "model": (OMNI_MODELS, {"default": "gemini-omni-1.1-flash"}),
+                "model": (OMNI_MODELS, {"default": "gemini-omni-1.2-flash"}),
                 "prompt": ("STRING", {"multiline": True, "default": ""}),
             },
             "optional": {
@@ -2141,7 +2096,6 @@ class NanoBanana_OmniVideoGen(AlwaysExecuteMixin):
                     "tooltip": "base64 returns the video inline (about 4 MB limit). uri downloads it through the Files API and supports larger videos."}),
                 "timeout_seconds": ("INT", {"default": 600, "min": 60, "max": 1800,
                     "tooltip": "Max time to wait for the video."}),
-                "network": ("NB_NETWORK", {"tooltip": "Optional. Wire a NanoBanana - Network Route node here to route this request through that proxy (e.g. US egress)."}),
             },
         }
 
@@ -2152,14 +2106,13 @@ class NanoBanana_OmniVideoGen(AlwaysExecuteMixin):
 
     def generate(self, api_key, model, prompt, custom_model="", image=None,
                  video_uri="", previous_interaction_id="", aspect_ratio="16:9",
-                 resolution="720p", delivery="base64", timeout_seconds=600,
-                 network=None):
+                 resolution="720p", delivery="base64", timeout_seconds=600):
         import time
         import uuid
 
         key = get_api_key(api_key)
-        final_model = sanitize_model_id(_resolve_model(model, custom_model))
-        client = get_client(key, network=network)
+        final_model = resolve_model(model, custom_model)
+        client = get_client(key)
 
         media = []
         if image is not None:
@@ -2239,7 +2192,6 @@ class NanoBanana_MusicGen(AlwaysExecuteMixin):
                 "sample_count": ("INT", {"default": 1, "min": 1, "max": 4,
                     "tooltip": "Unused: the Lyria API returns one track per call."}),
                 "image": ("IMAGE", {"tooltip": "Optional reference image(s), up to 10, that inspire the music."}),
-                "network": ("NB_NETWORK", {"tooltip": "Optional. Wire a NanoBanana - Network Route node here to route this request through that proxy (e.g. US egress)."}),
             },
         }
 
@@ -2249,10 +2201,10 @@ class NanoBanana_MusicGen(AlwaysExecuteMixin):
     CATEGORY = "NanoBanana2/Audio"
 
     def generate(self, api_key, model, prompt, custom_model="",
-                 negative_prompt="", seed=0, sample_count=1, image=None, network=None):
+                 negative_prompt="", seed=0, sample_count=1, image=None):
         key = get_api_key(api_key)
-        final_model = sanitize_model_id(_resolve_model(model, custom_model))
-        client = get_client(key, network=network)
+        final_model = resolve_model(model, custom_model)
+        client = get_client(key)
 
         text = f"{prompt}\nAvoid: {negative_prompt.strip()}" if negative_prompt.strip() else prompt
         if image is None:
@@ -2287,7 +2239,6 @@ class NanoBanana_CountTokens(AlwaysExecuteMixin):
             },
             "optional": {
                 "custom_model": ("STRING", {"default": ""}),
-                            "network": ("NB_NETWORK", {"tooltip": "Optional. Wire a NanoBanana - Network Route node here to route this request through that proxy (e.g. US egress)."}),
             },
         }
 
@@ -2296,10 +2247,10 @@ class NanoBanana_CountTokens(AlwaysExecuteMixin):
     FUNCTION = "count"
     CATEGORY = "NanoBanana2/Config"
 
-    def count(self, api_key, model, text, custom_model="", network=None):
+    def count(self, api_key, model, text, custom_model=""):
         key = get_api_key(api_key)
-        final_model = _resolve_model(model, custom_model)
-        client = get_client(key, network=network)
+        final_model = resolve_model(model, custom_model)
+        client = get_client(key)
 
         response = client.models.count_tokens(model=final_model, contents=text)
         total = getattr(response, "total_tokens", 0) or 0
