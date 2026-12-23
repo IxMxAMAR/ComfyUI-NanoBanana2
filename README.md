@@ -8,7 +8,7 @@ The name still fits, somehow.
 
 Also available as part of [ComfyUI-API-Toolkit](https://github.com/IxMxAMAR/ComfyUI-API-Toolkit) alongside other API integrations.
 
-**v2.8** — current Gemini defaults (Gemini Omni 1.2, Nano Banana 2.1, Gemini 3.8 TTS, `gemini-embedding-2`, `gemini-3.5-flash-lite`), Gemini 4 text models, google-genai 3.x support, and file inputs limited to ComfyUI's input, output and temp folders. The Network Route node is gone; set `HTTPS_PROXY` / `HTTP_PROXY` in the environment if you need a proxy. See [CHANGELOG.md](CHANGELOG.md).
+**v2.9** — Nano Banana 3 with 8K output, Lyria 4, `gemini-helium` and `gemini-transcribe-1`, on top of the current Gemini defaults (Gemini Omni 1.2, Nano Banana 2.1, Gemini 3.8 TTS, `gemini-embedding-2`, `gemini-3.5-flash-lite`). See [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
@@ -28,7 +28,7 @@ comfy node registry-install nanobanana2
 
 ```bash
 git clone https://github.com/IxMxAMAR/ComfyUI-NanoBanana2
-pip install "google-genai>=2.3.0"
+pip install -r ComfyUI-NanoBanana2/requirements.txt
 ```
 
 ---
@@ -49,7 +49,7 @@ The connective tissue. Wire these into your generative nodes as needed.
 
 | Node | What it does |
 |---|---|
-| **API Key** | Password-masked key input. Passes on exactly what you typed; leave it empty (or skip the node) and the generation nodes use the `GEMINI_API_KEY` env var. |
+| **API Key** | Password-masked key input for the `api_key` inputs of the other nodes and of other IxMxAMAR packs; anything else it is linked to, including nodes from other authors, only gets a placeholder. Leave it empty (or skip the node) and the generation nodes use the `GEMINI_API_KEY` env var. ComfyUI saves typed keys in the workflow and in image metadata, so prefer the env var for anything you share. |
 | **Model Selector** | Pick from text, image, or all models. Includes a custom override field for whatever Google released last Tuesday. |
 | **Safety Settings** | Per-category harm thresholds. For when the defaults are either too strict or not strict enough for your workflow. |
 | **Thinking Config** | Set thinking level and token budget. Defaults to NONE -- thinking is opt-in because it costs more and you probably don't need it for a caption node. |
@@ -60,7 +60,7 @@ The connective tissue. Wire these into your generative nodes as needed.
 
 | Node | What it does |
 |---|---|
-| **Text Generation** | Full-parameter text gen: temperature, top_p, top_k, thinking, seed. 34 model options including latest aliases, Gemini 3.1 to 3.8, 2.5, Gemma, and specialized models. If it's a knob, it's exposed. Google deprecated temperature, top_p and top_k on Gemini 3.x models. |
+| **Text Generation** | Full-parameter text gen: temperature, top_p, top_k, thinking, seed. 40 model options including latest aliases, Gemini 4, 3 to 3.8, 2.5, Gemma, and specialized models. If it's a knob, it's exposed. Google deprecated temperature, top_p and top_k on Gemini 3.x models. |
 | **Prompt Refiner** | Feed it a rough prompt, get back a polished one. Useful before hitting your image nodes. |
 | **Multi-Turn Chat** | Stateful conversation node. Maintains message history across runs. |
 | **Structured Output** | JSON schema-constrained generation. Tell it exactly what shape of data you want back. |
@@ -72,8 +72,8 @@ Two different endpoints, both covered.
 | Node | What it does |
 |---|---|
 | **Vision Analysis** | Describe, analyze, or interrogate an image. Good for captioning or feeding into a downstream prompt. `media_resolution` sets how many tokens each image gets. |
-| **Image Generation** | Generate images via `generate_content`. Supports Nano Banana, Nano Banana 2, Nano Banana 2.1 (default), Nano Banana 2 Lite, and Nano Banana Pro. Up to 4 reference images, full aspect ratio selection (including 1:4, 4:1, 1:8, 8:1), 512 (Nano Banana 2 only) / 1K / 2K / 4K output, optional Google Search grounding (web and image search), seed control. |
-| **Imagen Image Generation** | Imagen 4 node using the `generate_images` endpoint. Google shut down every Imagen 4 model on 2026-08-17; the node stays so saved workflows load, and raises an error pointing to Image Generation with `gemini-nano-banana-2.1`. |
+| **Image Generation** | Generate images via `generate_content`. Supports Nano Banana, Nano Banana 2, Nano Banana 2.1 (default), Nano Banana 3, Nano Banana 2 Lite, and Nano Banana Pro. Up to 4 reference images, full aspect ratio selection (including 1:4, 4:1, 1:8, 8:1), 512 (Nano Banana 2 only) / 1K / 2K / 4K / 8K (Nano Banana 3 only) output, optional Google Search grounding (web and image search), seed control. |
+| **Imagen Image Generation** | Imagen 4 node using the `generate_images` endpoint. Google shut down every Imagen 4 model on 2026-08-17; the node stays so saved workflows load, and raises an error pointing to Image Generation with `gemini-nano-banana-3`. |
 | **Image Edit** | Text-guided image editing. Describe what you want changed. |
 | **Inpaint** | Mask-based inpainting. Feed it an image and a mask, tell it what should be there. |
 | **Outpaint** | Extend an image outward. Choose your expansion direction. |
@@ -83,7 +83,7 @@ Two different endpoints, both covered.
 | Node | What it does |
 |---|---|
 | **Text-to-Speech** | Convert text to speech using Gemini TTS models, including Gemini 3.8 Flash TTS and Flash-Lite TTS. 30 prebuilt voices: Zephyr, Puck, Kore, Charon, and more. On 3.8 models `style_prompt` becomes a speech style and `custom_voice` takes extended-library voices or `voice_...` / `voicekey_...` IDs. |
-| **Music Generation** | Generate music via Lyria 3.5 (full-length songs) or Lyria 3 Clip / Pro. Text prompt (with optional lyrics) and up to 10 reference images in, audio out. Uses the Interactions API. |
+| **Music Generation** | Generate music via Lyria 4 or Lyria 3.5 (full-length songs) or Lyria 3 Clip / Pro. Text prompt (with optional lyrics) and up to 10 reference images (not with Lyria 4) in, audio out. Uses the Interactions API. |
 
 ### Video (2 nodes)
 
@@ -96,7 +96,7 @@ Two different endpoints, both covered.
 
 | Node | What it does |
 |---|---|
-| **Text Embeddings** | Generate text embeddings at 768 to 3072 dimensions. Includes task-type optimization for retrieval, clustering, classification, and semantic similarity use cases. |
+| **Text Embeddings** | Generate text embeddings at 128 to 3072 dimensions. Includes task-type optimization for retrieval, clustering, classification, and semantic similarity use cases. |
 | **Save Embedding (.npy)** | Write the embedding vector to disk as a NumPy `.npy` for downstream vector DBs / similarity search. Written inside ComfyUI's output folder only. |
 
 ### Files (2 nodes) — new in v2.1
@@ -114,13 +114,13 @@ Two different endpoints, both covered.
 | **Text Gen + Code Execution** | TextGen with the ToolCodeExecution tool. Returns three strings: the final answer, any Python the model ran, and the execution output. Math, stats, plotting, JSON wrangling. |
 | **Text Gen + URL Context** | The model reads the web pages linked in the prompt (up to 20 URLs). Optional Google Search on top. Uses the Interactions API. |
 
-### Vision + Audio additions (2 nodes) — new in v2.1
+### Vision + Audio additions (3 nodes) — new in v2.1
 
 | Node | What it does |
 |---|---|
 | **Vision OCR (lossless PNG)** | OCR-tuned Vision node. Three modes: `plain_text`, `structured_json` (returns line-level bboxes), or `markdown`. Always-PNG encoding so small text isn't smeared by JPEG. |
 | **TTS Multi-Speaker Dialogue** | Two-voice TTS. Write `Alice: Hi Bob.\nBob: Hi Alice.` and assign each speaker a voice. Works with the 2.5 / 3.1 models and Gemini 3.8 TTS. |
-| **Audio Transcribe** | Feed a ComfyUI `AUDIO`, get a transcript back. Optional `[HH:MM:SS]` timestamps. Also supports `gemini-3.5-transcribe` with language codes, custom vocabulary, speaker diarization and SMART (disfluency-free) mode. |
+| **Audio Transcribe** | Feed a ComfyUI `AUDIO`, get a transcript back. Optional `[HH:MM:SS]` timestamps. Also supports `gemini-transcribe-1` and `gemini-3.5-transcribe` with language codes, custom vocabulary, speaker diarization and SMART (disfluency-free) mode. |
 
 ### Utilities
 
@@ -135,7 +135,8 @@ Two different endpoints, both covered.
 ### generateContent (text and multimodal)
 
 **Gemini 4**
-- `gemini-4-argon`, `gemini-4-carbon`, `gemini-4-hydrogen`, `gemini-4-neon`
+- `gemini-4-argon`, `gemini-4-carbon`, `gemini-4-hydrogen`, `gemini-4-neon` (`gemini-4-argon` routes to `gemini-4-carbon` since 2026-12-15)
+- `gemini-helium`
 
 **Gemini 3 (stable)**
 - `gemini-3.8-flash`, `gemini-3.7-flash` (routed to 3.8), `gemini-3.6-flash`, `gemini-3.5-flash` (routed to 3.6)
@@ -145,7 +146,7 @@ Two different endpoints, both covered.
 - `gemini-3-flash-preview`
 - `gemini-3.1-pro-preview`, `gemini-3.1-pro-preview-customtools`
 
-**Gemini 2.5** (`gemini-2.5-pro` and `gemini-2.5-flash` route to `gemini-3.8-flash` and `gemini-3.5-flash-lite` from 2026-12-01)
+**Gemini 2.5** (`gemini-2.5-pro` and `gemini-2.5-flash` route to `gemini-3.8-flash` and `gemini-3.5-flash-lite` since 2026-12-01)
 - `gemini-2.5-pro`, `gemini-2.5-flash`, `gemini-2.5-flash-lite`
 
 **Latest aliases**
@@ -164,6 +165,7 @@ Two different endpoints, both covered.
 ### generateContent (image output)
 
 - `gemini-nano-banana-2.1` -- Nano Banana 2.1 (1K / 2K / 4K)
+- `gemini-nano-banana-3` -- Nano Banana 3 (1K / 2K / 4K / 8K)
 - `gemini-3.1-flash-image` -- Nano Banana 2 (deprecated, no shutdown date)
 - `gemini-3.1-flash-lite-image` -- Nano Banana 2 Lite (1K only)
 - `gemini-3-pro-image` -- Nano Banana Pro
@@ -176,20 +178,20 @@ Two different endpoints, both covered.
 ### Text-to-speech
 
 - `gemini-3.8-flash-tts`, `gemini-3.8-flash-lite-tts` (Interactions API)
-- `gemini-2.5-flash-preview-tts`, `gemini-2.5-pro-preview-tts`, `gemini-3.1-flash-tts-preview` (generateContent)
+- `gemini-2.5-flash-preview-tts`, `gemini-2.5-pro-preview-tts`, `gemini-3.1-flash-tts-preview` (generateContent; all three shut down 2027-01-30)
 - 30 prebuilt voices, plus extended-library and custom voices on the 3.8 models
 
 ### Speech-to-text
 
-- `gemini-3.5-transcribe` (generateContent with `audio_transcription_config`)
+- `gemini-transcribe-1`, `gemini-3.5-transcribe` (generateContent with `audio_transcription_config`)
 
 ### Interactions API (Lyria music)
 
-- `lyria-3.5`, `lyria-3-pro-preview`, `lyria-3-clip-preview`
+- `lyria-4`, `lyria-3.5`, `lyria-3-pro-preview`, `lyria-3-clip-preview`
 
 ### Video
 
-- `gemini-omni-1.2-flash`, `gemini-omni-1.1-flash` (routes to 1.2 from 2026-12-03) (Interactions API)
+- `gemini-omni-1.2-flash`, `gemini-omni-1.1-flash` (routes to 1.2 since 2026-12-10) (Interactions API)
 - `veo-3.1-generate-preview`, `veo-3.1-fast-generate-preview`, `veo-3.1-lite-generate-preview` (shut down 2026-10-22)
 
 ### embedContent (embeddings)
@@ -203,7 +205,7 @@ All nodes also have a **custom_model** override field. When Google drops somethi
 
 ## Aspect Ratios
 
-1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9, plus 1:4, 4:1, 1:8, 8:1 on Nano Banana 2, 2.1 and 2 Lite.
+1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9, plus 1:4, 4:1, 1:8, 8:1 on Nano Banana 2, 2.1, 3 and 2 Lite.
 
 ---
 
@@ -232,7 +234,8 @@ A few things that were done deliberately:
 ## Requirements
 
 - Python 3.10+ (google-genai 3.x needs 3.11+)
-- `google-genai >= 2.3.0` (2.x and 3.x both work; the client always uses the `v1beta` API)
+- `google-genai >= 2.25.0` (2.x and 3.x both work; the client always uses the `v1beta` API)
+- `soundfile >= 0.12` (music and Gemini 3.8 TTS)
 - A Google AI Studio API key
 
 ## Tests

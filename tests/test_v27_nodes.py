@@ -50,7 +50,7 @@ def _audio_interaction():
 
 
 def _patch_client(monkeypatch, module, client):
-    monkeypatch.setattr(module, "get_client", lambda key: client)
+    monkeypatch.setattr(module, "get_client", lambda key, timeout_ms=0: client)
 
 
 def _image(batch=1):
@@ -86,7 +86,7 @@ def test_new_models_present():
     assert {"gemini-nano-banana-2.1"} <= set(client_mod.IMAGE_MODELS)
     assert {"gemini-4-argon", "gemini-4-carbon", "gemini-4-hydrogen",
             "gemini-4-neon"} <= set(client_mod.TEXT_MODELS)
-    assert client_mod.TRANSCRIBE_MODELS == ["gemini-3.5-transcribe"]
+    assert client_mod.TRANSCRIBE_MODELS == ["gemini-3.5-transcribe", "gemini-transcribe-1"]
 
 
 def test_every_combo_default_is_a_listed_value():
@@ -382,8 +382,9 @@ def test_omni_uri_delivery_polls_then_downloads(monkeypatch, output_dir):
         polled.append(name)
         return SimpleNamespace(state=SimpleNamespace(name=next(states)))
 
-    def download(file, destination):
-        downloads.append((file, destination))
+    def download(file):  # google-genai 2.3 has no `destination`
+        downloads.append(file)
+        return b"mp4"
 
     client = SimpleNamespace(
         interactions=FakeInteractions(output_video=video, id="v1_x"),
@@ -395,7 +396,9 @@ def test_omni_uri_delivery_polls_then_downloads(monkeypatch, output_dir):
         "key", "gemini-omni-1.1-flash", "sunset", delivery="uri",
     )
     assert polled == [video.uri, video.uri]
-    assert downloads == [(video.uri, path)]
+    assert downloads == [video.uri]
+    with open(path, "rb") as f:
+        assert f.read() == b"mp4"
     assert client.interactions.requests[0]["response_format"]["delivery"] == "uri"
 
 
@@ -468,7 +471,7 @@ def test_shut_down_veo_models_name_the_replacement(monkeypatch, model):
 @pytest.mark.parametrize("model", list(client_mod.IMAGEN_MODELS))
 def test_shut_down_imagen_models_name_the_replacement(monkeypatch, model):
     _patch_client(monkeypatch, core, SimpleNamespace())
-    with pytest.raises(ValueError, match="gemini-nano-banana-2.1"):
+    with pytest.raises(ValueError, match="gemini-nano-banana-3"):
         NODES["NanoBanana_ImagenGen"]().generate("key", model, "a cat")
 
 
@@ -564,3 +567,31 @@ def test_model_selector_new_categories():
     assert select("gemini-3.5-transcribe", "transcribe") == ("gemini-3.5-transcribe",)
     with pytest.raises(ValueError):
         select("gemini-omni-1.1-flash", "veo")
+
+
+# ---------------------------------------------------------------------------
+# December 2026 models
+# ---------------------------------------------------------------------------
+
+def test_december_models_are_listed():
+    assert "gemini-helium" in client_mod.TEXT_MODELS
+    assert "gemini-nano-banana-3" in client_mod.IMAGE_MODELS
+    assert "lyria-4" in client_mod.LYRIA_MODELS and "lyria-4" in client_mod.TEXT_MODELS
+    assert client_mod.IMAGE_SIZES[-1] == "8K"
+    assert client_mod.THINKING_LEVELS[-1] == "XHIGH"
+
+
+def test_lyria_4_rejects_reference_images():
+    with pytest.raises(ValueError, match="reference images"):
+        NODES["NanoBanana_MusicGen"]().generate("key", "lyria-4", "lofi beat", image=_image(1))
+
+
+def test_lyria_4_asks_for_wav(monkeypatch):
+    interactions = _audio_interaction()
+    _patch_client(monkeypatch, core, SimpleNamespace(interactions=interactions))
+    NODES["NanoBanana_MusicGen"]().generate("key", "lyria-4", "lofi beat")
+    assert interactions.requests[0]["response_format"] == {"type": "audio", "mime_type": "audio/wav"}
+
+
+def test_8k_is_passed_through():
+    assert core._build_config(image_size="8K").image_config.image_size == "8K"

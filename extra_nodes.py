@@ -112,7 +112,8 @@ class NanoBanana_FilesUpload(AlwaysExecuteMixin):
 
     def upload(self, api_key, file_path, display_name="", mime_type=""):
         path = file_path.strip()
-        if not os.path.isabs(path):
+        # Python 3.10 does not count a bare \\host\share as absolute.
+        if not (os.path.isabs(path) or path.replace("\\", "/").startswith("//")):
             path = folder_paths.get_annotated_filepath(path)
         path = _contained_path(path)
         if not os.path.isfile(path):
@@ -134,7 +135,7 @@ class NanoBanana_FilesUpload(AlwaysExecuteMixin):
         f = retry_with_backoff(_call)
         uri = getattr(f, "uri", "") or ""
         name = getattr(f, "name", "") or ""
-        print(f"[NanoBanana Files] Uploaded {name} → {uri}")
+        print(f"[NanoBanana Files] Uploaded {name} -> {uri}")
         return (uri, name)
 
 
@@ -537,8 +538,8 @@ class NanoBanana_AudioTranscribe(AlwaysExecuteMixin):
     sends to Gemini with a transcription prompt. Returns the transcript
     text. For long audio, upload via FilesUpload + VisionWithFile instead.
 
-    gemini-3.5-transcribe is a dedicated speech-to-text model: it takes only
-    audio (no prompt) and is configured through the language, vocabulary,
+    gemini-transcribe-1 and gemini-3.5-transcribe are dedicated speech-to-text
+    models: they take only audio (no prompt) and are configured through the language, vocabulary,
     diarization and mode inputs.
     """
 
@@ -557,15 +558,15 @@ class NanoBanana_AudioTranscribe(AlwaysExecuteMixin):
                     "default": "Transcribe this audio verbatim. Include speaker labels if multiple speakers are present.",
                 }),
                 "include_timestamps": ("BOOLEAN", {"default": False,
-                    "tooltip": "Not used by gemini-3.5-transcribe."}),
+                    "tooltip": "Not used by gemini-transcribe-1 or gemini-3.5-transcribe."}),
                 "language_codes": ("STRING", {"default": "",
-                    "tooltip": "gemini-3.5-transcribe only. Comma-separated BCP-47 codes (e.g. en-US,es-ES). Empty = auto-detect."}),
+                    "tooltip": "gemini-transcribe-1 and gemini-3.5-transcribe only. Comma-separated BCP-47 codes (e.g. en-US,es-ES). Empty = auto-detect."}),
                 "custom_vocabulary": ("STRING", {"default": "",
-                    "tooltip": "gemini-3.5-transcribe only. Comma-separated terms to bias recognition (up to 1000). Cannot be combined with diarization."}),
+                    "tooltip": "gemini-transcribe-1 and gemini-3.5-transcribe only. Comma-separated terms to bias recognition (up to 1000). gemini-3.5-transcribe cannot combine it with diarization."}),
                 "diarization": ("BOOLEAN", {"default": False,
-                    "tooltip": "gemini-3.5-transcribe only. Label up to 8 distinct speakers."}),
+                    "tooltip": "gemini-transcribe-1 and gemini-3.5-transcribe only. Label up to 8 distinct speakers."}),
                 "transcription_mode": (["VERBATIM", "SMART"], {"default": "VERBATIM",
-                    "tooltip": "gemini-3.5-transcribe only. SMART removes disfluencies; it cannot be combined with diarization."}),
+                    "tooltip": "gemini-transcribe-1 and gemini-3.5-transcribe only. SMART removes disfluencies; it cannot be combined with diarization."}),
             },
         }
 
@@ -691,7 +692,7 @@ class NanoBanana_EmbedSave(AlwaysExecuteMixin):
         os.makedirs(out_dir, exist_ok=True)
         out_path = os.path.join(out_dir, safe_name)
         np.save(out_path, arr)
-        print(f"[NanoBanana EmbedSave] Saved {arr.shape} vector → {out_path}")
+        print(f"[NanoBanana EmbedSave] Saved {arr.shape} vector -> {out_path}")
         return (out_path,)
 
 
@@ -810,6 +811,7 @@ class NanoBanana_VisionOCR(AlwaysExecuteMixin):
 # a rough estimator.
 _PRICE_PER_MTOK = {
     # (input, output)
+    "gemini-helium":           (1.50, 7.50),
     "gemini-3.8-flash":        (0.75, 3.75),
     "gemini-3.7-flash":        (0.75, 3.75),
     "gemini-3.6-flash":        (0.75, 3.75),

@@ -28,6 +28,11 @@ import re
 import threading
 import time
 
+try:
+    from .shared.auth import check_key, typed_key
+except ImportError:
+    from shared.auth import check_key, typed_key
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -69,8 +74,17 @@ def _build_client(api_key: str, timeout_ms: int):
     from google import genai
     # v1beta carries the Interactions API, Live and the -latest aliases; google-genai 3.x
     # defaults to v1. Proxies come from HTTPS_PROXY / HTTP_PROXY in the environment.
-    http_options = {"timeout": timeout_ms, "api_version": "v1beta"}
+    http_options = {
+        "timeout": timeout_ms, "api_version": "v1beta",
+        # retry_with_backoff does the retrying. The Interactions API would add up to 4 of its own to each try,
+        # also with attempts=1, unless the status list names one the API never returns.
+        "retry_options": {"attempts": 1, "http_status_codes": [418]},
+    }
     return genai.Client(api_key=api_key, http_options=http_options)
+
+
+# Google recommends at least 300 s for 4K and 8K images; full songs take minutes too.
+MEDIA_TIMEOUT_MS = 600_000
 
 
 def get_client(api_key, timeout_ms=180000):
@@ -109,7 +123,7 @@ def get_api_key(api_key_input=""):
     quotes become part of the string and break auth. We strip whitespace
     AND surrounding quote characters.
     """
-    key = api_key_input.strip() if api_key_input else ""
+    key = typed_key(api_key_input)
     if not key:
         key = os.environ.get("GEMINI_API_KEY", "").strip()
     # Strip wrapping single/double quotes (.env mistake).
@@ -119,7 +133,7 @@ def get_api_key(api_key_input=""):
         raise ValueError(
             "Gemini API key required. Set GEMINI_API_KEY env var or enter in node."
         )
-    return key
+    return check_key(key, "Gemini")
 
 
 # ---------------------------------------------------------------------------
@@ -218,9 +232,9 @@ SHUT_DOWN_MODELS = {
     "veo-3.1-generate-preview": "gemini-omni-1.2-flash",
     "veo-3.1-fast-generate-preview": "gemini-omni-1.2-flash",
     "veo-3.1-lite-generate-preview": "gemini-omni-1.2-flash",
-    "imagen-4.0-ultra-generate-001": "gemini-nano-banana-2.1",
-    "imagen-4.0-generate-001": "gemini-nano-banana-2.1",
-    "imagen-4.0-fast-generate-001": "gemini-nano-banana-2.1",
+    "imagen-4.0-ultra-generate-001": "gemini-nano-banana-3",
+    "imagen-4.0-generate-001": "gemini-nano-banana-3",
+    "imagen-4.0-fast-generate-001": "gemini-nano-banana-3",
 }
 
 
@@ -296,10 +310,11 @@ TEXT_MODELS = [
     "gemini-flash-latest",
     "gemini-flash-lite-latest",
     # --- Gemini 4 ---
-    "gemini-4-argon",
+    "gemini-4-argon",       # routed to gemini-4-carbon since 2026-12-15
     "gemini-4-carbon",
     "gemini-4-hydrogen",
     "gemini-4-neon",
+    "gemini-helium",
     # --- Gemini 3 (stable) ---
     "gemini-3.8-flash",
     "gemini-3.7-flash",     # routed to gemini-3.8-flash
@@ -311,7 +326,7 @@ TEXT_MODELS = [
     "gemini-3-flash-preview",
     "gemini-3.1-pro-preview",
     "gemini-3.1-pro-preview-customtools",
-    # --- Gemini 2.5 (pro routes to gemini-3.8-flash and flash to gemini-3.5-flash-lite from 2026-12-01) ---
+    # --- Gemini 2.5 (pro routes to gemini-3.8-flash and flash to gemini-3.5-flash-lite since 2026-12-01) ---
     "gemini-2.5-pro",
     "gemini-2.5-flash",
     "gemini-2.5-flash-lite",
@@ -326,6 +341,7 @@ TEXT_MODELS = [
     "deep-research-max-preview-04-2026",
     "nano-banana-pro-preview",
     # --- Lyria (music) ---
+    "lyria-4",
     "lyria-3.5",
     "lyria-3-clip-preview",
     "lyria-3-pro-preview",
@@ -343,6 +359,7 @@ TEXT_MODELS = [
 # Image generation via generate_content (native multimodal output)
 IMAGE_MODELS = [
     "gemini-nano-banana-2.1",       # Nano Banana 2.1 (1K / 2K / 4K, no 512)
+    "gemini-nano-banana-3",         # Nano Banana 3 (1K / 2K / 4K / 8K, no 512)
     "gemini-3.1-flash-image",       # Nano Banana 2 (deprecated, no shutdown date)
     "gemini-3.1-flash-lite-image",  # Nano Banana 2 Lite (1K only)
     "gemini-3-pro-image",           # Nano Banana Pro
@@ -350,7 +367,7 @@ IMAGE_MODELS = [
 ]
 
 # Imagen uses generate_images (predict) endpoint — different API path.
-# All Imagen 4 models were shut down on 2026-08-17 (use gemini-nano-banana-2.1).
+# All Imagen 4 models were shut down on 2026-08-17 (use gemini-nano-banana-3).
 IMAGEN_MODELS = [
     "imagen-4.0-ultra-generate-001",
     "imagen-4.0-generate-001",
@@ -362,6 +379,7 @@ IMAGEN_ASPECT_RATIOS = ["1:1", "3:4", "4:3", "9:16", "16:9"]
 
 # TTS models. The 2.5 and 3.1 models use generate_content with an audio
 # response modality; the 3.8 models are served by the Interactions API only.
+# The 2.5 and 3.1-preview models shut down on 2027-01-30.
 TTS_MODELS = [
     "gemini-2.5-flash-preview-tts",
     "gemini-2.5-pro-preview-tts",
@@ -372,7 +390,7 @@ TTS_MODELS = [
 INTERACTIONS_TTS_MODELS = ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts")
 
 # Speech-to-text model (generate_content with audio_transcription_config)
-TRANSCRIBE_MODELS = ["gemini-3.5-transcribe"]
+TRANSCRIBE_MODELS = ["gemini-3.5-transcribe", "gemini-transcribe-1"]
 
 # Embedding models
 EMBEDDING_MODELS = [
@@ -405,12 +423,13 @@ VEO_MODELS = [
 ]
 
 # Gemini Omni video generation/editing (Interactions API)
-OMNI_MODELS = ["gemini-omni-1.2-flash", "gemini-omni-1.1-flash"]  # 1.1 routes to 1.2 from 2026-12-03
+OMNI_MODELS = ["gemini-omni-1.2-flash", "gemini-omni-1.1-flash"]  # 1.1 routes to 1.2 since 2026-12-10
 OMNI_RESOLUTIONS = ["720p", "360p", "1080p", "4k"]
 
 # Lyria music models (Interactions API)
 LYRIA_MODELS = [
     "lyria-3.5",
+    "lyria-4",
     "lyria-3-pro-preview",
     "lyria-3-clip-preview",
 ]
@@ -443,9 +462,9 @@ ASPECT_RATIOS = [
 # v2.0 used "NORMAL" which the API rejects, and "NONE" was a UI sentinel for
 # "don't set thinking_config at all". v2.1 keeps NONE as the sentinel but
 # replaces NORMAL with the actual SDK values MINIMAL/MEDIUM.
-THINKING_LEVELS = ["NONE", "MINIMAL", "LOW", "MEDIUM", "HIGH"]
+THINKING_LEVELS = ["NONE", "MINIMAL", "LOW", "MEDIUM", "HIGH", "XHIGH"]
 
-IMAGE_SIZES = ["AUTO", "1K", "2K", "4K", "512"]
+IMAGE_SIZES = ["AUTO", "1K", "2K", "4K", "512", "8K"]
 
 # Safety filter levels accepted by the Imagen `predict` endpoint.
 # Developer API typically only honors block_low_and_above on free tier, but

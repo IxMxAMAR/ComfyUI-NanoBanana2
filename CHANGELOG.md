@@ -5,6 +5,37 @@ All notable changes to ComfyUI-NanoBanana2 are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.9.0] — 2026-12-23
+
+### Added
+
+- **`gemini-nano-banana-3`** in the image nodes, with `8K` as a new `image_size`.
+- **`gemini-helium`** in the text nodes, and `XHIGH` as a new `thinking_level`.
+- **`gemini-transcribe-1`** in Audio Transcribe.
+- **`lyria-4`** in Music Generation (WAV output; it takes no reference images).
+
+### Changed
+
+- The Imagen 4 shutdown error now points to `gemini-nano-banana-3`, Google's listed replacement.
+- Image requests wait up to 10 minutes instead of 3, the time 4K and 8K images can need.
+- Omni, music and 3.8 TTS requests are sent at most three times when Gemini answers with a 429 or 5xx
+  status; the SDK also repeated each of those tries itself.
+- Requires google-genai 2.25. Older versions send a request again after a timeout.
+- `soundfile` is now a listed dependency. The music and Gemini 3.8 TTS nodes already needed it.
+- Tested with google-genai 3.12.
+
+### Security
+
+- The API Key node hands the key only to `api_key` inputs. Anything else it is linked to (a prompt,
+  a file name, a preview) gets a placeholder text, so linking it there by mistake doesn't expose
+  the key. Still, only type keys into workflows you trust.
+  Nodes from other authors get the placeholder even in an `api_key` input: type the key into those
+  nodes, or use their own key node or environment variable.
+  If you connect this node to nodes from another IxMxAMAR pack, update that pack too:
+  API Toolkit 1.9.0, ElevenLabs Pro 2.5.0, Kling-Direct 2.4.0, NanoBanana FaceSwap 0.6.0.
+- A malformed key is rejected without appearing in the error message.
+- Files Upload rejects a bare network share path without contacting the host on Python 3.10 too.
+
 ## [2.8.0] — 2026-11-30
 
 Current Gemini model defaults, Gemini 4 text models, google-genai 3.x

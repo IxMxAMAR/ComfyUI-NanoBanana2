@@ -1,7 +1,9 @@
 """File containment, API key node, client factory and model-id validation."""
 
+import copy
 import json
 import os
+import pickle
 import sys
 from importlib import import_module
 from types import SimpleNamespace
@@ -14,8 +16,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(_HERE)))
 _pkg = import_module("ComfyUI-NanoBanana2")
 extra = import_module("ComfyUI-NanoBanana2.extra_nodes")
 client_mod = import_module("ComfyUI-NanoBanana2.gemini_client")
+auth = import_module("ComfyUI-NanoBanana2.shared.auth")
 
 NODES = _pkg.NODE_CLASS_MAPPINGS
+get_api_key = client_mod.get_api_key
+typed_key, check_key = auth.typed_key, auth.check_key
 
 
 def _in_dir(kind, name="f.txt", data=b"hi"):
@@ -85,6 +90,15 @@ def test_files_upload_rejects_outside_paths(monkeypatch, tmp_path):
             node.upload("key", p)
 
 
+@pytest.mark.parametrize("share", [r"\\198.51.100.9\share", "//198.51.100.9/share", r"\\198.51.100.9\share [input]"])
+def test_files_upload_never_resolves_a_bare_share(monkeypatch, share):
+    # os.path.isabs returns False for a bare share on Python 3.10
+    monkeypatch.setattr(os.path, "isabs", lambda path: False)
+    monkeypatch.setattr(folder_paths, "get_annotated_filepath", lambda name: pytest.fail("share was looked up"))
+    with pytest.raises(ValueError, match="must be inside"):
+        NODES["NanoBanana_FilesUpload"]().upload("key", share)
+
+
 @pytest.mark.parametrize("name", ["missing.txt", ""])
 def test_files_upload_reports_missing_file_inside_input(monkeypatch, name):
     monkeypatch.setattr(extra, "get_client", lambda key: pytest.fail("client must not be built"))
@@ -130,7 +144,37 @@ def test_api_key_node_ignores_environment(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "AIzaFromEnv")
     node = NODES["NanoBanana_APIKey"]()
     assert node.provide_key("") == ("",)
-    assert node.provide_key("  AIzaTyped ") == ("AIzaTyped",)
+    (key,) = node.provide_key("  AIzaTyped ")
+    assert get_api_key(key) == "AIzaTyped"
+    assert typed_key(node.provide_key(key)[0]) == "AIzaTyped"
+
+
+def test_format_strings_and_copies_do_not_reach_the_key():
+    """Format Text nodes evaluate "{a._api_key}" on whatever is linked to them."""
+    key = auth.ApiKey("hidden-value")
+    for template in ("{a._api_key}", "{a.__dict__}", "{a.__dict__[_api_key]}"):
+        with pytest.raises(AttributeError):
+            template.format(a=key)
+    with pytest.raises(TypeError):
+        vars(key)
+    assert typed_key(copy.copy(key)) == typed_key(copy.deepcopy([key])[0]) == "hidden-value"
+    assert b"hidden-value" not in pickle.dumps(key)
+    with pytest.raises(ValueError, match="directly"):
+        check_key(str(key), "Test")
+
+
+def test_linked_api_key_never_shows_up_as_text():
+    """A workflow can link the key node into any text input."""
+    (key,) = NODES["NanoBanana_APIKey"]().provide_key("AIzaTyped")
+    seen = [str(key), repr(key), f"{key}", "%s" % key, key + "x", key.strip(), json.dumps({"k": key}), key.encode().decode()]
+    assert not any("AIza" in s for s in seen)
+
+
+@pytest.mark.parametrize("bad", ["AIza\nX", "AIza\rX", "AIza\x00X", "AIzaé"])
+def test_malformed_key_is_rejected_without_showing_it(bad):
+    with pytest.raises(ValueError) as e:
+        get_api_key(bad)
+    assert "AIza" not in str(e.value)
 
 
 def test_consumers_still_fall_back_to_environment(monkeypatch):
@@ -159,6 +203,7 @@ def test_build_client_sets_api_version_and_timeout(monkeypatch):
     seen = {}
     monkeypatch.setattr(genai, "Client", lambda **kw: seen.update(kw) or object())
     client_mod._build_client("AIzaKey", 1234)
+    assert seen["http_options"].pop("retry_options")["attempts"] == 1
     assert seen["http_options"] == {"timeout": 1234, "api_version": "v1beta"}
 
 
@@ -191,7 +236,7 @@ def test_text_node_rejects_bad_custom_model(monkeypatch):
 
 def test_check_model_available():
     assert client_mod.check_model_available("gemini-3.8-flash") == "gemini-3.8-flash"
-    with pytest.raises(ValueError, match="gemini-nano-banana-2.1"):
+    with pytest.raises(ValueError, match="gemini-nano-banana-3"):
         client_mod.check_model_available("imagen-4.0-generate-001")
 
 

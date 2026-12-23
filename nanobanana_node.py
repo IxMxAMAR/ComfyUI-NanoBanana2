@@ -26,7 +26,7 @@ try:
         bytes_to_tensor,
     )
     from .gemini_client import (
-        get_client, get_api_key, retry_with_backoff,
+        MEDIA_TIMEOUT_MS, get_client, get_api_key, retry_with_backoff,
         redact_secret, resolve_model, check_model_available, interactions_audio,
         TEXT_MODELS, IMAGE_MODELS, IMAGEN_MODELS, IMAGEN_ASPECT_RATIOS,
         IMAGEN_SAFETY_LEVELS, TTS_MODELS, TTS_VOICES, EMBEDDING_MODELS,
@@ -45,7 +45,7 @@ except ImportError:
         bytes_to_tensor,
     )
     from gemini_client import (
-        get_client, get_api_key, retry_with_backoff,
+        MEDIA_TIMEOUT_MS, get_client, get_api_key, retry_with_backoff,
         redact_secret, resolve_model, check_model_available, interactions_audio,
         TEXT_MODELS, IMAGE_MODELS, IMAGEN_MODELS, IMAGEN_ASPECT_RATIOS,
         IMAGEN_SAFETY_LEVELS, TTS_MODELS, TTS_VOICES, EMBEDDING_MODELS,
@@ -277,7 +277,7 @@ def _extract_image_from_stream(client, model, contents, config, return_all=False
 # ===================================================================
 
 class NanoBanana_APIKey(BaseAPIKeyNode):
-    """NanoBanana - API key node. Outputs the typed key; blank means the nodes use GEMINI_API_KEY."""
+    """NanoBanana - API key node. Connect it to api_key inputs; blank means the nodes use GEMINI_API_KEY."""
 
     ENV_VAR_NAME = "GEMINI_API_KEY"
     SERVICE_NAME = "Google Gemini"
@@ -498,7 +498,7 @@ class NanoBanana_TextGen(AlwaysExecuteMixin):
                 }),
                 "thinking_level": (THINKING_LEVELS, {
                     "default": "NONE",
-                    "tooltip": "How much the model should reason before answering.",
+                    "tooltip": "How much the model should reason before answering. XHIGH is for gemini-4-neon, gemini-4-hydrogen and gemini-helium.",
                 }),
                 "thinking_budget": ("INT", {
                     "default": 0,
@@ -607,7 +607,7 @@ class NanoBanana_PromptRefiner(AlwaysExecuteMixin):
                 }),
                 "thinking_level": (THINKING_LEVELS, {
                     "default": "NONE",
-                    "tooltip": "How much the model should reason before answering.",
+                    "tooltip": "How much the model should reason before answering. XHIGH is for gemini-4-neon, gemini-4-hydrogen and gemini-helium.",
                 }),
                 "temperature": ("FLOAT", {
                     "default": 0.7,
@@ -1033,11 +1033,11 @@ class NanoBanana_ImageGen(AlwaysExecuteMixin):
                 }),
                 "aspect_ratio": (ASPECT_RATIOS, {
                     "default": "16:9",
-                    "tooltip": "Output image aspect ratio. 1:4, 4:1, 1:8 and 8:1 are Nano Banana 2, 2.1 and 2 Lite only.",
+                    "tooltip": "Output image aspect ratio. 1:4, 4:1, 1:8 and 8:1 are Nano Banana 2, 2.1, 3 and 2 Lite only.",
                 }),
                 "image_size": (IMAGE_SIZES, {
                     "default": "4K",
-                    "tooltip": "Output image resolution. 512 is gemini-3.1-flash-image only; gemini-nano-banana-2.1 takes 1K / 2K / 4K; gemini-3.1-flash-lite-image is 1K only.",
+                    "tooltip": "Output image resolution. 512 is gemini-3.1-flash-image only; gemini-nano-banana-2.1 takes 1K / 2K / 4K; gemini-nano-banana-3 takes 1K / 2K / 4K / 8K; 8K is gemini-nano-banana-3 only; gemini-3.1-flash-lite-image is 1K only.",
                 }),
             },
             "optional": {
@@ -1048,7 +1048,7 @@ class NanoBanana_ImageGen(AlwaysExecuteMixin):
                 }),
                 "thinking_level": (THINKING_LEVELS, {
                     "default": "NONE",
-                    "tooltip": "How much the model should reason before generating.",
+                    "tooltip": "How much the model should reason before generating. gemini-nano-banana-3 takes MINIMAL, MEDIUM or HIGH.",
                 }),
                 "temperature": ("FLOAT", {
                     "default": 1.0,
@@ -1081,7 +1081,7 @@ class NanoBanana_ImageGen(AlwaysExecuteMixin):
                 }),
                 "search_grounding": (["off", "web", "web + image"], {
                     "default": "off",
-                    "tooltip": "Ground the image in Google Search results. Image search needs gemini-3.1-flash-image or gemini-nano-banana-2.1; web search is not available on gemini-3.1-flash-lite-image.",
+                    "tooltip": "Ground the image in Google Search results. Image search needs gemini-3.1-flash-image, gemini-nano-banana-2.1 or gemini-nano-banana-3; web search is not available on gemini-3.1-flash-lite-image.",
                 }),
             },
         }
@@ -1115,7 +1115,7 @@ class NanoBanana_ImageGen(AlwaysExecuteMixin):
 
         key = get_api_key(api_key)
         final_model = resolve_model(model, custom_model)
-        client = get_client(key)
+        client = get_client(key, MEDIA_TIMEOUT_MS)
 
         # Build image parts
         ref_parts, ref_count = _build_image_parts(
@@ -1238,7 +1238,7 @@ class NanoBanana_ImageEdit(AlwaysExecuteMixin):
 
         key = get_api_key(api_key)
         final_model = resolve_model(model, custom_model)
-        client = get_client(key)
+        client = get_client(key, MEDIA_TIMEOUT_MS)
 
         parts = []
 
@@ -1347,7 +1347,7 @@ class NanoBanana_Inpaint(AlwaysExecuteMixin):
 
         key = get_api_key(api_key)
         final_model = resolve_model(model, custom_model)
-        client = get_client(key)
+        client = get_client(key, MEDIA_TIMEOUT_MS)
 
         parts = []
 
@@ -1463,7 +1463,7 @@ class NanoBanana_Outpaint(AlwaysExecuteMixin):
 
         key = get_api_key(api_key)
         final_model = resolve_model(model, custom_model)
-        client = get_client(key)
+        client = get_client(key, MEDIA_TIMEOUT_MS)
 
         parts = []
 
@@ -1593,7 +1593,7 @@ class NanoBanana_ImagenGen(AlwaysExecuteMixin):
 
     Imagen uses a separate API endpoint (generate_images) from Gemini's image
     generation. Google shut down every Imagen 4 model on 2026-08-17; use the
-    Image Generation node with gemini-nano-banana-2.1 instead.
+    Image Generation node with gemini-nano-banana-3 instead.
     """
 
     @classmethod
@@ -1607,7 +1607,7 @@ class NanoBanana_ImagenGen(AlwaysExecuteMixin):
                 }),
                 "model": (IMAGEN_MODELS, {
                     "default": "imagen-4.0-generate-001",
-                    "tooltip": "Imagen model. All Imagen 4 models were shut down on 2026-08-17; use Image Generation with gemini-nano-banana-2.1.",
+                    "tooltip": "Imagen model. All Imagen 4 models were shut down on 2026-08-17; use Image Generation with gemini-nano-banana-3.",
                 }),
                 "prompt": ("STRING", {
                     "multiline": True,
@@ -2110,7 +2110,7 @@ class NanoBanana_OmniVideoGen(AlwaysExecuteMixin):
 
         key = get_api_key(api_key)
         final_model = resolve_model(model, custom_model)
-        client = get_client(key)
+        client = get_client(key, timeout_seconds * 1000)
 
         media = []
         if image is not None:
@@ -2153,7 +2153,8 @@ class NanoBanana_OmniVideoGen(AlwaysExecuteMixin):
                 if time.time() > deadline:
                     raise RuntimeError(f"Omni video was not ready after {timeout_seconds}s.")
                 time.sleep(5)
-            client.files.download(file=video.uri, destination=file_path)
+            with open(file_path, "wb") as f:
+                f.write(client.files.download(file=video.uri))
 
         print(f"[Gemini Omni] Saved video: {file_path}")
         return (file_path, interaction.id)
@@ -2189,7 +2190,7 @@ class NanoBanana_MusicGen(AlwaysExecuteMixin):
                     "tooltip": "Unused: the Lyria API takes no seed."}),
                 "sample_count": ("INT", {"default": 1, "min": 1, "max": 4,
                     "tooltip": "Unused: the Lyria API returns one track per call."}),
-                "image": ("IMAGE", {"tooltip": "Optional reference image(s), up to 10, that inspire the music."}),
+                "image": ("IMAGE", {"tooltip": "Optional reference image(s), up to 10, that inspire the music. Not supported by lyria-4."}),
             },
         }
 
@@ -2202,20 +2203,24 @@ class NanoBanana_MusicGen(AlwaysExecuteMixin):
                  negative_prompt="", seed=0, sample_count=1, image=None):
         key = get_api_key(api_key)
         final_model = resolve_model(model, custom_model)
-        client = get_client(key)
+        client = get_client(key, MEDIA_TIMEOUT_MS)
 
         text = f"{prompt}\nAvoid: {negative_prompt.strip()}" if negative_prompt.strip() else prompt
         if image is None:
             contents = text
+        elif final_model == "lyria-4":
+            raise ValueError("lyria-4 does not take reference images. Disconnect image or pick another Lyria model.")
         else:
             contents = [{"type": "text", "text": text}] + [
                 {"type": "image", "mime_type": "image/png",
                  "data": base64.b64encode(tensor_to_png_bytes(image[i : i + 1])).decode("ascii")}
                 for i in range(image.shape[0])
             ]
+        request = {"model": final_model, "input": contents}
+        if final_model == "lyria-4":
+            request["response_format"] = {"type": "audio", "mime_type": "audio/wav"}
         return (interactions_audio(
-            client, "Lyria", timeout=600, wav=final_model == "lyria-3.5",
-            model=final_model, input=contents,
+            client, "Lyria", timeout=600, wav=final_model == "lyria-3.5", **request,
         ),)
 
 
